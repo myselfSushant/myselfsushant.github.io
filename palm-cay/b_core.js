@@ -270,7 +270,7 @@ function heightRaw(x,z,d,isle){
       const up = smooth(30,72,d);
       h = lerp(h, 3.2 + fbm(x*0.028+5,z*0.028+1,4)*7, up);
       if(x>-130&&x<100&&z>-130&&z<90) h += 13*Math.exp(-((x+18)*(x+18)+(z+22)*(z+22))/(2*24*24))*up;
-      if(isle&&isle.hill&&d>120) h += isle.hill*smooth(120,120+isle.R*.55,d)*Math.max(0,fbm(x*.0062+11,z*.0062+5,4)*2.6-.75);
+      if(isle&&isle.hill&&isle!==ISLES[0]&&isle!==ISLES[6]&&d>120) h += isle.hill*smooth(120,120+isle.R*.55,d)*Math.max(0,fbm(x*.0062+11,z*.0062+5,4)*2.6-.75);
     }
   }
   const ix=x-ISLET.x, iz=z-ISLET.z;
@@ -297,25 +297,32 @@ function heightRaw(x,z,d,isle){
       h=lerp(h,mud,1-smooth(100,202,r));
     }
     if(isle===ISLES[0]){
-      const cut=fbm(x*.018,z*.018,3),bench=fbm(x*.055+32,z*.055,2);
-      const ramp=(1-smooth(7,41,Math.abs(x-talonTrail(z))))*smooth(1140,1175,z);
-      const ledge=2.8+cut*7,spall=(bench-.5)*11+3.5*Math.sin(cut*16+bench*3)+4*smooth(.4,.67,bench);
-      const face=(19+25*cut)*smooth(-1.4,ledge,d)+5*smooth(ledge+2,ledge+9,d)+spall*smooth(1,6,d);
-      h+=lerp(face,0,ramp);
-      h=lerp(h,Math.min(d*.26,1.4+37*smooth(0,163,1344-z))+.17*Math.sin(z*.27),ramp);
+      // A tilted shelf cut by gullies and fractured headlands above the swell.
+      const u=x-1510,v=z-1140;
+      const joint=fbm(u*.029+3,v*.027,3),erosion=fbm(u*.008,v*.011+8,3);
+      const shelf=smooth(.1,1.6+joint*6,d),cap=smooth(4,18+erosion*15,d);
+      const face=shelf*(14+13*erosion+6*joint)+cap*(10+10*erosion);
+      const ramp=(1-smooth(9,58,Math.abs(x-talonTrail(z))))*smooth(1100,1190,z);
+      const ledges=2.1*smooth(.42,.65,joint)+2.3*smooth(.35,.52,erosion)-1.5;
+      const top=face+ledges*shelf+cap*(2+.016*u+.018*(110-v)+4*(erosion-.5));
+      h=lerp(top,Math.min(d*.245,1.4+39*smooth(0,180,1344-z))+.12*Math.sin(z*.16)*shelf,ramp);
     }
     const px=x-2080,pz=z+1350;
-    if(Math.abs(px)<355&&Math.abs(pz)<355){
-      const warp=fbm(x*.011,z*.011,3)-.5, crag=fbm(x*.034+8,z*.034,3);
-      const a=px-.44*pz,b=pz+.44*px+warp*104;
-      const spine=1-smooth(0,95,Math.abs(b+Math.sin(a*.027)*25));
-      const spur=1-smooth(0,68,Math.abs(a+.72*b-44));
-      const mass=1-smooth(119,298,Math.hypot(px,pz)+warp*73);
-      const flank=fbm(.092*x,.092*z,3)-.5;
-      const ridge=mass*(7+Math.max(42*spine,31*spur)+15*(crag-.5)+warp*21);
-      h+=ridge+mass*(flank*4.3+2.8*smooth(.5,.83,crag)+1.3*Math.sin(.51*ridge+warp*4.));
-      const trail=(1-smooth(4,26,Math.abs(x-pineTrail(z))))*smooth(-54,-9,pz)*(1-smooth(242,317,pz));
-      h=lerp(h,7+40*smooth(0,244,245-pz)+.37*Math.sin(pz*.18),trail);
+    if(isle===ISLES[6] && d>0){
+      const warp=fbm(px*.0061+17,pz*.0052,3)-.5;
+      const basin=fbm(px*.003,pz*.004+11,3);
+      const a=px-.41*pz,b=pz+.41*px+warp*82+27*Math.sin(a*.011);
+      const spine=1-smooth(0,184,Math.abs(b));
+      const spur=1-smooth(0,107,Math.abs(a+.66*b-58));
+      const mass=1-smooth(167,425,Math.hypot(px*.84,pz)+warp*80);
+      const fault=b+.25*a+21*warp;
+      const shelf=smooth(-45,-16,fault)*(1-smooth(36,53,fault));
+      const ridge=mass*(9+Math.max(32*spine,23*spur)+8*shelf+warp*14+10*(basin-.5));
+      const apron=smooth(7,61,d);
+      const valley=5+9*basin+4*warp+1.9*(fbm(x*.024,z*.024,2)-.5);
+      h=lerp(h,valley+ridge,apron);
+      const trail=(1-smooth(5,58,Math.abs(x-pineTrail(z))))*smooth(-62,0,pz)*(1-smooth(218,337,pz));
+      h=lerp(h,10+40*smooth(0,270,254-pz)+.32*Math.sin(pz*.046),trail*apron);
     }
     if(Math.abs(x-172)<125&&Math.abs(z+650)<125) h=lerp(h,6+.012*(z+650)+fbm(x*.019,z*.019,3)*2,1-smooth(46,88,Math.hypot(x-172,z+650)+42*(fbm(x*.023,z*.023,2)-.5)));
   }
@@ -422,8 +429,8 @@ function forestAt(x,z,d){
   if(Math.abs(x-420)<90 && z>-922 && z< -460) return smooth(11,34,Math.abs(x-420-riverCentre(z+800)))*.85;
   if(Math.abs(x-172)<91 && Math.abs(z+650)<91) return smooth(38,82,Math.hypot(x-172,z+650))*.84;
   if(Math.abs(x-2080)<280 && Math.abs(z+1350)<280){
-    const r=Math.hypot(x-2080,z+1350),f=fbm(x*.026,z*.026,3);
-    if(r<245)return .22+(.26+.47*f)*smooth(8,49,r)*(1-smooth(153,245,r));
+    const r=Math.hypot(x-2080,z+1350),f=fbm(x*.015,z*.015,3);
+    if(r<255)return .16+(.18+.69*smooth(.29,.67,f))*smooth(8,53,r)*(1-smooth(165,255,r));
   }
   if(Math.hypot(x+2080,z+800)<145) return .53;
   return smooth(.36,.56,fbm(x*.0105+21, z*.0105+8, 3))*smooth(18,38,d)*(1-yardAt(x,z));

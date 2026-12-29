@@ -35,10 +35,9 @@ The skinned meshes share material and vertex data across instances. Alternate in
 - [bark_brown_02](https://polyhaven.com/a/bark_brown_02)
 - [bark_bluegum](https://polyhaven.com/a/bark_bluegum)
 - [palm_bark](https://polyhaven.com/a/palm_bark)
-## Web texture and geometry codecs
-
-This release uses KTX2 UASTC texture data with mipmaps and lossless Meshoptimizer compression. The models retain their original vertex order. The browser loader includes the Three.js KTX2Loader with an embedded Basis Universal transcoder and Meshoptimizer decoder. License notices are in THREE-LICENSE.txt and codecs.txt.
 
 ## Web texture and geometry codecs
 
 This release uses KTX2 UASTC texture data with mipmaps and lossless Meshoptimizer compression. The models retain their original vertex order. The browser loader includes the Three.js KTX2Loader with an embedded Basis Universal transcoder and Meshoptimizer decoder. License notices are in THREE-LICENSE.txt and codecs.txt.
+
+The wildlife calls and sea impact were generated for Palm Cay with Sound. The setting and encounters are fictional and combine species from different places and periods.
