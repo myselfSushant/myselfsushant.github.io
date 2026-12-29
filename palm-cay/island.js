@@ -168,6 +168,7 @@ function applySky(){
 const sunIntensity = ()=> TIMES[timeIndex].sunI;
 /* keep IBL strength in step with the sky */
 function envStrength(){ return TIMES[timeIndex].env; }
+const shadowAxes=[V3(),V3()];
 function updateSun(focus){
   // Fit the projection at startup as well as after a quality change.
   const half=qualityIndex===0?35:qualityIndex===1?46:58, sc=sun.shadow.camera;
@@ -175,9 +176,9 @@ function updateSun(focus){
     sc.left=sc.bottom=-half; sc.right=sc.top=half; sc.updateProjectionMatrix(); sc.userData.fitted=true;
   }
   const texel=2*half/sun.shadow.mapSize.x, L=U.uSunDir.value;
-  const right=V3().crossVectors(UP,L).normalize(), up=V3().crossVectors(L,right);
+  const right=shadowAxes[0].crossVectors(UP,L).normalize(), up=shadowAxes[1].crossVectors(L,right);
   const target=sun.target.position.set(focus.x,groundH(focus.x,focus.z),focus.z);
-  for(const axis of [right,up]){
+  for(const axis of shadowAxes){
     const p=target.dot(axis); target.addScaledVector(axis,Math.round(p/texel)*texel-p);
   }
   sun.position.copy(U.uSunDir.value).multiplyScalar(160).add(sun.target.position);
@@ -185,7 +186,7 @@ function updateSun(focus){
   if(closeSun.visible){
     closeSun.color.copy(sun.color);closeSun.intensity=sun.intensity;
     const ct=closeSun.target.position.set(focus.x,groundH(focus.x,focus.z),focus.z);
-    const dx=38/2048;for(const axis of [right,up]){const v=ct.dot(axis);ct.addScaledVector(axis,Math.round(v/dx)*dx-v);}
+    const dx=38/2048;for(const axis of shadowAxes){const v=ct.dot(axis);ct.addScaledVector(axis,Math.round(v/dx)*dx-v);}
     closeSun.position.copy(L).multiplyScalar(148).add(ct);
   }
 }
@@ -463,7 +464,15 @@ class OceanSim{
   update(dt,hidden=false){
     const N=this.N, stages=Math.log2(N);
     // Stagger three wave bands so that a quick frame never submits three FFTs together.
-    const stagger=(hidden||options.fast)&&this.cas.every(c=>c.valid);
+    // The ocean mesh still runs its visibility query. Pause the 19-pass band
+    // updates only after repeated occlusion, then refresh all bands on exposure.
+    const valid=this.cas.every(c=>c.valid);
+    this.occludedFor=hidden&&valid?(this.occludedFor||0)+dt:0;
+    if(this.occludedFor>.16){
+      for(const c of this.cas)c.elapsed=Math.min(.12,(c.elapsed||0)+dt);
+      return;
+    }
+    const stagger=(hidden||options.fast)&&valid;
     this.band=((this.band||0)+1)%3;
     this.cas.forEach((c,ci)=>{
       c.elapsed=(c.elapsed||0)+dt;
@@ -2383,7 +2392,7 @@ const JUNGLE = (()=>{
     const hubX=lean.x*.4, hubZ=lean.z*.4;
     const shoot=(at,dir,len,shade,phase)=>{ const tone=(.82+r()*.36)*shade, y=r()<.07, roll=(r()-.5)*2.6;
       if(far && shoots++%[1,2,4,8][far]) return; if(far) len*=[1,1.34,1.76,2.34][far];
-      sprig(leaf,at,dir,len,len*.66,roll,col(tone*(y?1.36:.81+.19*shade),tone*(y?1.09:1),tone*(1.08-.2*shade)),wind,.11,phase,V3(hubX,at.y-.6,hubZ),far>=1); };
+      sprig(leaf,at,dir,len,len*.66,roll,col(tone*(y?1.36:.81+.19*shade),tone*(y?1.09:1),tone*(1.08-.2*shade)),wind,.11,phase,V3(hubX,at.y-.6,hubZ),far>=1||(at.y>7.5&&len<.39)); };
     /* a twig leaving the bough, with shoots set round it */
     const twig=(at,dir,len,shade)=>{ const d=dir.clone().normalize(), ph=1+(r()*40|0), end=at.clone().addScaledVector(d,len).add(V3(0,-len*.12,0));
       if(!far) tube(wood,[at,at.clone().lerp(end,.72)],u=>.011*(1-u*.7),3,1,()=>col(.5,.43,.34),wind);
@@ -2396,7 +2405,7 @@ const JUNGLE = (()=>{
       const reach=(.9+5.4*Math.pow(1-f,.75))*(.55+r()*.6)*(f<.06?.55:1)*k;
       const out=V3(Math.cos(a),0,Math.sin(a)), lift=-.245+f*.75+(r()-.5)*.3;
       const path=[]; for(let j=0;j<=8;j++){ const u=j/8; path.push(base.clone().addScaledVector(out,reach*u).add(V3(0,reach*(lift*u-.31*u*u+.29*u*u*u*u),0))); }
-      tube(wood,far>1?[path[0],path[4],path[8]]:far===1?[path[0],path[2],path[4],path[6],path[8]]:path,u=>(.035+.13*(1-f)*k)*(1-u*.88),6-far,1,()=>col(.55,.5,.45),wind);
+      tube(wood,far>1?[path[0],path[4],path[8]]:far===1?[path[0],path[2],path[4],path[6],path[8]]:path,u=>(.035+.13*(1-f)*k)*(1-u*.88),!far&&reach<2.6?5:6-far,1,()=>col(.55,.5,.45),wind);
       const n=Math.max(4,Math.round(reach*3.7));
       for(let j=0;j<n;j++){
         const u=.16+.82*(j/(n-1)), m=Math.min(7,u*8|0), p=path[m].clone().lerp(path[m+1],u*8-m);
@@ -2852,17 +2861,12 @@ const studyBark = foliage('tree',{map:barkPhoto[0], normalMap:studyRelief, norma
 // Repeatable, matched color and tangent normals. No additional material pass.
 function stemScan(pair,tint,relief){
  const maps=pair.map((uri,i)=>{
-   const tex=new THREE.Texture();
-   tex.wrapS=tex.wrapT=THREE.RepeatWrapping;tex.anisotropy=Math.min(4,ANISO);
-   if(!i)tex.encoding=THREE.sRGBEncoding;
-   assetReady.push(new Promise(done=>{
-     const im=new Image();im.onload=()=>{
-       if(qualityIndex===0){
-         const c=document.createElement('canvas');c.width=c.height=512;
-         c.getContext('2d').drawImage(im,0,0,512,512);tex.image=c
-       }else tex.image=im;
-       tex.needsUpdate=true;done()
-     };im.onerror=done;im.src=uri
+   const tex=new THREE.CompressedTexture();
+   assetReady.push(gpuTextures.loadAsync(uri).then(t=>{
+     tex.copy(t);
+     tex.wrapS=tex.wrapT=THREE.RepeatWrapping;tex.anisotropy=Math.min(4,ANISO);
+     tex.encoding=i?THREE.LinearEncoding:THREE.sRGBEncoding;
+     tex.repeat.y=-1;tex.offset.y=1;tex.needsUpdate=true;
    }));
    return tex
  });
@@ -3094,14 +3098,19 @@ const forest = (()=>{
   const CAP=[250,420,720,1550];
   const make=(parts,cap,lod)=>parts.map(p=>{
     const m=new THREE.InstancedMesh(p.geo, p.mat.mat, cap);
-    // A continuous set of lightweight casters, independent of the visible mesh.
-    m.castShadow=lod===3;
-      m.renderOrder=lod;
-      if(lod===3){
-        // Shadow draws happen before the colour pass. Its final instances are casters only.
-        m.onBeforeRender=function(){this.count=this.userData.front||0};
-        m.onAfterRender=function(){this.count=this.userData.total||0};
-      }
+    m.renderOrder=lod;
+    // Keep colour instances independent of the light's orthographic footprint.
+    m.castShadow=false;
+    if(lod===3){
+      const shadow=new THREE.InstancedMesh(p.geo,p.mat.mat,cap);
+      shadow.castShadow=true;shadow.frustumCulled=false;shadow.visible=false;
+      shadow.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      shadow.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(3*cap).fill(1),3);
+      shadow.onBeforeRender=function(){this.count=0};
+      shadow.onAfterRender=function(){this.count=this.userData.total};
+      m.userData.caster=shadow;
+      scene.add(shadow);
+    }
     // Stable alpha-tested caster. The visible foliage sways independently.
     // Keep all shadow transforms in the renderer's native depth pass.
     p.geo.setAttribute('aRoot',new THREE.InstancedBufferAttribute(new Float32Array(cap*2),2)); m.receiveShadow=true; m.frustumCulled=false; m.count=0;
@@ -3113,10 +3122,13 @@ const forest = (()=>{
   // Trees and grass share the same shadow falloff through the forest edge.
   for(const mat of new Set(near.flat(2).map(m=>m.material))) farShaded(mat);
   const tiles=new Map(), SIDE=6, TS=TCELL*SIDE;
-  let lastPitch=0;let density=.7, range=1, detail=DETAIL[2], lastX=1e9, lastZ=1e9, lastYaw=9, dirty=true;
+  let lastSun=V3(),lastHeight=Infinity,lastPitch=0;let density=.7, range=1, detail=DETAIL[2], lastX=1e9, lastZ=1e9, lastYaw=9, dirty=true;
   const count=[];
 
   const bySpecies=SPEC.map(()=>[]);
+  const eyeDir=V3(),eyeFrustum=new THREE.Frustum(),eyeVP=new THREE.Matrix4();
+  const bounds=new THREE.Sphere(),lightSide=V3(),lightUp=V3(),relative=V3();
+  const cuts=new Float32Array(4);
   let lastAspect=0;
   function gather(cam, fx, fz, down){
     lastAspect=camera.aspect;
@@ -3126,7 +3138,13 @@ const forest = (()=>{
     const cosH=Math.cos(half),sinH=Math.sin(half);
     for(const list of bySpecies)list.length=0;
     const R0=detail.r0,R1=detail.r1,cx=cam.x,cz=cam.z;
-    const cuts=[R0*.72,R0*1.34,R1*.66,R1];
+    cuts[0]=R0*.72;cuts[1]=R0*1.34;cuts[2]=R1*.66;cuts[3]=R1;
+    camera.updateMatrixWorld();
+    eyeFrustum.setFromProjectionMatrix(eyeVP.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    const L=U.uSunDir.value, baseY=groundH(cx,cz), span=[35,46,58][qualityIndex];
+    lightSide.crossVectors(UP,L).normalize();lightUp.crossVectors(L,lightSide);
+    const allowClip=!options.mirror && !options.cascade;
+
     const outer=R1*1.23+6;
     for(let s=0;s<NSP;s++) count[s]=[0,0,0,0];
     for(let j=Math.floor((cz-outer)/TCELL); j<=Math.floor((cz+outer)/TCELL); j++)
@@ -3141,9 +3159,16 @@ const forest = (()=>{
         const stagger=.95+.10*Math.min(.99,c[k+7]);
         // Horizontal envelope includes reflected views, wind and motion since the previous gather.
         const margin=SPEC[sp].R*c[k+3]*1.26+4.5;
-        const outside=!down&&Math.abs(dx*fz-dz*fx)*cosH-(dx*fx+dz*fz)*sinH>margin;
+        // Expand bounds by wind, hysteresis and turn distance until the next gather.
+        const size=c[k+3],centerY=c[k+1]+SPEC[sp].cy*size;
+        bounds.center.set(x,centerY,z);bounds.radius=margin+dist*.18+3;
+        const outside=(allowClip&&!eyeFrustum.intersectsSphere(bounds))||!down&&Math.abs(dx*fz-dz*fx)*cosH-(dx*fx+dz*fz)*sinH>margin;
         const hidden=outside||dist<cuts[2]*stagger*.84-4;
-        if(hidden&&options.shadows&&dist<cuts[3]*stagger*1.16+4)bySpecies[sp].push(c,k);
+        if(options.shadows&&dist<cuts[3]*stagger*1.16+4){
+          relative.set(dx,centerY-baseY,dz);
+          const extent=span+margin+9;
+          if(!allowClip||(Math.abs(relative.dot(lightSide))<extent&&Math.abs(relative.dot(lightUp))<extent))bySpecies[sp].push(c,k);
+        }
         if(outside)continue;
         for(let lod=0;lod<4;lod++){
         if(dist>cuts[lod]*stagger*1.16+4 || (lod>0 && lod!==3 && dist<cuts[lod-1]*stagger*.84-4)) continue;
@@ -3177,11 +3202,12 @@ const forest = (()=>{
       const front=count[s][l];
       if(l===3){
         const extras=bySpecies[s];
-        for(let i=0;i<extras.length&&count[s][l]<CAP[l];i+=2){
-          const c=extras[i],k=extras[i+1],n=count[s][l]++;
+        let castCount=0;
+        for(let i=0;i<extras.length&&castCount<CAP[l];i+=2){
+          const c=extras[i],k=extras[i+1],n=castCount++;
           const scale=c[k+3],a=c[k+4],co=Math.cos(a)*scale,si=Math.sin(a)*scale,t=c[k+7],sy=scale*(.8+.42*((Math.min(.99,t)*7.13)%1));
           for(const m of parts){
-            const e=m.instanceMatrix.array,o=16*n;
+            const e=m.userData.caster.instanceMatrix.array,o=16*n;
             e[o]=co;e[o+2]=-si;e[o+5]=sy;e[o+8]=si;e[o+10]=co;
             e[o+12]=c[k];e[o+13]=c[k+1];e[o+14]=c[k+2];e[o+15]=1;
           if(s<3 && m===parts[1]){
@@ -3195,6 +3221,14 @@ const forest = (()=>{
             e[o+14]+=(s2-si)*anchor.x+(co-c2)*anchor.z;
           }
 
+          }
+        }
+        for(const m of parts){
+          const sm=m.userData.caster;
+          sm.count=sm.userData.total=castCount;
+          if(castCount){
+           sm.instanceMatrix.updateRange.offset=0;sm.instanceMatrix.updateRange.count=16*castCount;
+           sm.instanceMatrix.needsUpdate=true;
           }
         }
       }
@@ -3268,7 +3302,7 @@ const forest = (()=>{
     for(const t of tiles.values()){
       if(!t.mesh) continue;
       const d=Math.hypot(t.x-cx,t.z-cz);
-      t.mesh.visible=baked && d<R2+TS*.7; 
+      t.mesh.visible=baked && d<R2+TS*.7;
       if(!t.mesh.visible) continue;
       const far=d>620;
       t.mesh.material=far?impFar:impNear;
@@ -3279,13 +3313,18 @@ const forest = (()=>{
 
   return {
     near,
+    shadowPass(active){
+      for(const levels of near)for(const m of levels[3]){
+        const sm=m.userData.caster;sm.visible=active&&sm.count>0;
+      }
+    },
     get density(){ return density; },
     setDensity(v){ density=clamp(v,0,1); dirty=true; },
     setQuality(q){ detail=options.fast?{r0:13,r1:49,r2:710,under:32}:DETAIL[options.distance?q:Math.min(1,q)]; range=options.distance?1:.68; dirty=true; },
     update(cam, hurry){
-      const d=camera.getWorldDirection(V3()), l=Math.hypot(d.x,d.z)||1, yaw=Math.atan2(d.x,d.z);
-      if(dirty || hurry || lastAspect!==camera.aspect || Math.hypot(cam.x-lastX,cam.z-lastZ)>2.5 || Math.abs(angDiff(yaw,lastYaw))>.105||Math.abs(lastPitch-d.y)>.094){
-        lastPitch=d.y;gather(cam,d.x/l,d.z/l,Math.abs(d.y)>.56); lastX=cam.x; lastZ=cam.z; lastYaw=yaw; dirty=false;
+      const d=camera.getWorldDirection(eyeDir), l=Math.hypot(d.x,d.z)||1, yaw=Math.atan2(d.x,d.z);
+      if(dirty || hurry || Math.abs(cam.y-lastHeight)>2.5 || lastSun.distanceToSquared(U.uSunDir.value)>.00001 || lastAspect!==camera.aspect || Math.hypot(cam.x-lastX,cam.z-lastZ)>2.5 || Math.abs(angDiff(yaw,lastYaw))>.105||Math.abs(lastPitch-d.y)>.094){
+        lastHeight=cam.y;lastSun.copy(U.uSunDir.value);lastPitch=d.y;gather(cam,d.x/l,d.z/l,Math.abs(d.y)>.56); lastX=cam.x; lastZ=cam.z; lastYaw=yaw; dirty=false;
       }
       lodU.uLodCam.value.set(cam.x,0,cam.z);
       updateTiles(cam, hurry?1e9:2);
@@ -3491,8 +3530,12 @@ const grassTrails=(()=>{
   tex.minFilter=tex.magFilter=THREE.LinearFilter; tex.needsUpdate=true;
   const origin=new THREE.Vector2(), marks=[], scratch=new Float32Array(n*n);
   let lastX=1e6,lastZ=1e6,last=-10;
+  const markPool=Array.from({length:180},()=>({x:0,z:0,r:0,power:0,time:0}));
+  let nextMark=0;
   function press(x,z,radius=.68,force=1){
-    marks.push({x,z,r:clamp(radius,.12,6),power:clamp(force,0,1),time:U.uTime.value});
+    const mark=markPool[nextMark];nextMark=(nextMark+1)%markPool.length;
+    mark.x=x;mark.z=z;mark.r=clamp(radius,.12,6);mark.power=clamp(force,0,1);mark.time=U.uTime.value;
+    marks.push(mark);
     if(marks.length>180) marks.shift();
   }
   function update(p,active){
@@ -3561,7 +3604,40 @@ const grass = (()=>{
     level.cells.needsUpdate=true;
     level.g.instanceCount=level.all=count;
   }
+  // Cull complete blade disks only when their entire height envelope is outside
+  // a camera plane. Pad for height filtering, wind, blade width and centre reuse.
+  const grassClip=new THREE.Frustum(),grassVP=new THREE.Matrix4();
+  const ringTops=new Float32Array(4);
+  let windowRevision=-1,lastCX=1e8,lastCZ=1e8;
+  function fitRings(cam){
+    const p=cam.position;
+    grassClip.setFromProjectionMatrix(grassVP.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
+    if(windowRevision===hwin.version&&Math.abs(p.x-lastCX)<3&&Math.abs(p.z-lastCZ)<3)return;
+    lastCX=p.x;lastCZ=p.z;windowRevision=hwin.version;
+    const x=Math.round(p.x)-hwin.ox,z=Math.round(p.z)-hwin.oz;
+    for(let l=0;l<4;l++){
+      const r=REACH[l]+7;
+      if(x-r<0||z-r<0||x+r>=HN||z+r>=HN){ringTops[l]=1e5;continue}
+      let top=0;
+      for(let j=z-r;j<=z+r;j++){
+        const end=j*HN+x+r;
+        for(let i=end-2*r;i<=end;i++)if(hwin.h[i]>top)top=hwin.h[i];
+      }
+      ringTops[l]=top+4;
+    }
+  }
+  function ringVisible(p,l){
+    const r=REACH[l]+4;
+    for(const plane of grassClip.planes){
+      const n=plane.normal;
+      if(n.x*p.x+n.z*p.z+n.y*(n.y>=0?ringTops[l]:-4)+plane.constant+
+         r*Math.sqrt(n.x*n.x+n.z*n.z)<0)return false;
+    }
+    return true;
+  }
   function frame(cam){
+    const airborne=cam.position.y>12&&!options.mirror;
+    if(airborne)fitRings(cam);
     const w=cam.matrixWorld.elements,ax=w[8],az=w[10],x=Math.abs(ax)>Math.abs(az);
     uniforms.uGrid.value.set(x?0:Math.sign(az)||1,x?Math.sign(ax):0);
     // Project the four corners of the frustum onto the ground. Include the
@@ -3575,6 +3651,7 @@ const grass = (()=>{
       (diagonal?Math.PI*.25-off:off)+Math.atan2((1+Math.abs(proj[8]))/proj[0],forward)+.012;
     const stop=Math.min(90,Math.ceil(arc*90/Math.PI));
     for(const layer of levels){
+      if(airborne&&layer.l<4&&!ringVisible(cam.position,layer.l)){layer.g.instanceCount=0;continue}
       layer.g.setAttribute('rootOffset',diagonal?layer.diag:layer.cells);
       layer.g.instanceCount=(diagonal?layer.diagEnd:layer.end)[stop];
     }
@@ -3643,7 +3720,7 @@ const grass = (()=>{
             vec2 edge=abs(huv-.5);
             fade*=1.-smoothstep(.468,.492,max(edge.x,edge.y));
             float eyeD=length(vec2(dist,cameraPosition.y-info.r));
-            
+
             if(fade<.008){gl_Position=vec4(2.,2.,2.,1.);return;}
             /* under the trees the ground belongs to ferns and fallen leaves */
             float woods=smoothstep(.04,.45,info4.a);
@@ -3667,9 +3744,9 @@ const grass = (()=>{
             dens*=smoothstep(3.6,5.2,length(wp-uHut))*(1.-smoothstep(.15,.6,info.b));
             float hx=textureLod(uHeightTex,huv+vec2(${(1.5/HN).toFixed(6)},0.),0.).r, hz=textureLod(uHeightTex,huv+vec2(0.,${(1.5/HN).toFixed(6)}),0.).r;
             dens*=(1.-smoothstep(.98,1.7,max(abs(hx-info.r),abs(hz-info.r))))*smoothstep(1.5,2.0,info.r);
-            
+
             /* a level thins away where it ends; it never changes height */
-            
+
             if(aRnd.x>dens*1.6){gl_Position=vec4(2.,2.,2.,1.);return;}
             float patchN=textureLod(uNoise,wp*.047+.2,0.).b, fine=textureLod(uNoise,wp*.31,0.).a;
             float H=(.22+aRnd.y*.165+aRnd.x*.08)*(.85+patchN*.3);
@@ -3694,7 +3771,7 @@ const grass = (()=>{
              if(wp.y> -1350.&&wp.y< -1105.)trailDist=abs(wp.x-2080.-23.*sin((wp.y+1350.)*.032)-(wp.y+1350.)*.23);
              H*=smoothstep(.62,1.88,trailDist);
             }
-            
+
             bool seedHead=${l===1?"true":"false"} && k3>1.5 && aRnd.w<=.056*open*(.32+.68*swale);
             if(seedHead){
               if(q>.01&&q<.99)q=.849;
@@ -3916,7 +3993,7 @@ const grass = (()=>{
         .replace('#include <begin_vertex>', 'vec3 transformed=leafP;');
       sh.fragmentShader='varying vec3 vLeaf; varying vec2 vRib;\n'+sh.fragmentShader
         .replace('#include <color_fragment>', 'diffuseColor.rgb=vLeaf*(1.+.35*(1.-smoothstep(0.,.07,abs(vRib.x)))-.18*step(.5,fract(vRib.y*5.-abs(vRib.x)*4.)));')
-        
+
         .replace('#include <normal_fragment_maps>', 'normal=normalize(vNormal);')
         .replace('#include <aomap_fragment>', 'reflectedLight.indirectSpecular*=0.; reflectedLight.directSpecular*=.15;');
     };
@@ -4384,11 +4461,25 @@ const fish = (()=>{
   for(let i=0;i<N;i++){ const s=schools[i%schools.length]; members.push({s,a:(r()-.5)*1.7,rr:(r()-.5)*1.8,dy:(r()-.5)*.9,w:r()*TAU,sc:s.size*(.75+r()*.5)}); mesh_.setColorAt(i,s.col); }
   mesh_.frustumCulled=false; mesh_.layers.set(1); scene.add(mesh_);
   const m=new THREE.Matrix4(), q=new THREE.Quaternion(), pos=V3(), sc=V3(), ahead=V3();
-  return { update(t){
-    members.forEach((f,i)=>{
-      const s=f.s, at=(tt,out)=>{ const a=s.ph+tt*s.spd+f.a*.6, rr=s.rad+f.rr+Math.sin(tt*.7+f.w)*.5;
-        return out.set(s.x+Math.cos(a)*rr, 0, s.z+Math.sin(a)*rr*.75+Math.sin(a*2)*.8); };
-      at(t,pos); at(t+.1,ahead);
+  const clip=new THREE.Frustum(),vpFish=new THREE.Matrix4();
+  // Schools are analytic in time. Offscreen members resume at their exact phase.
+  for(const s of schools){
+    s.box=new THREE.Box3(V3(s.x-12,-32,s.z-12),V3(s.x+12,2,s.z+12));
+  }
+  mesh_.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh_.instanceColor.setUsage(THREE.DynamicDrawUsage);
+  function at(f,tt,out){
+    const s=f.s,a=s.ph+tt*s.spd+f.a*.6,rr=s.rad+f.rr+Math.sin(tt*.7+f.w)*.5;
+    out.set(s.x+Math.cos(a)*rr,0,s.z+Math.sin(a)*rr*.75+Math.sin(a*2)*.8);
+  }
+  return {update(t){
+    camera.updateMatrixWorld();
+    clip.setFromProjectionMatrix(vpFish.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    for(const s of schools)s.inView=options.mirror||clip.intersectsBox(s.box);
+    let count=0;
+    for(const f of members){
+      if(!f.s.inView)continue;
+      at(f,t,pos);at(f,t+.1,ahead);
       if(options.wildlife){
         const dx=pos.x-camera.position.x,dz=pos.z-camera.position.z;
         const d=Math.hypot(dx,dz),f=2.2*(1-smooth(.2,5,d))*smooth(-3,0,-camera.position.y);
@@ -4397,9 +4488,15 @@ const fish = (()=>{
       const g=groundH(pos.x,pos.z);
       pos.y=Math.min(-.35, g+.8+f.dy*.6+Math.sin(t*1.3+f.w)*.12);
       q.setFromAxisAngle(UP, Math.atan2(-(ahead.z-pos.z), ahead.x-pos.x));
-      m.compose(pos,q,sc.setScalar(g>-.7?0:f.sc)); mesh_.setMatrixAt(i,m);
-    });
-    mesh_.instanceMatrix.needsUpdate=true;
+      if(g>-.7)continue;
+      m.compose(pos,q,sc.setScalar(f.sc));
+      mesh_.setColorAt(count,f.s.col);mesh_.setMatrixAt(count++,m);
+    }
+    mesh_.visible=count>0;mesh_.count=count;
+    if(!count)return;
+    mesh_.instanceMatrix.updateRange.count=count*16;
+    mesh_.instanceColor.updateRange.count=count*3;
+    mesh_.instanceMatrix.needsUpdate=mesh_.instanceColor.needsUpdate=true;
   }};
 })();
 
@@ -5998,7 +6095,9 @@ function render(){
   terrainU.uReflTex.value=refl?RT.refl.texture:blackTex; terrainU.uWetRefl.value=under?0:1;
   renderer.setRenderTarget(RT.scene);
   renderer.setClearColor(0x000000,1); renderer.clear();
+  forest.shadowPass(refreshShadow&&options.shadows);
   renderer.render(scene,camera);
+  forest.shadowPass(false);
   waterUniforms.uHasRefl.value=refl?1:0;
   waterUniforms.uReflTex.value=RT.refl?RT.refl.texture:null;
   waterUniforms.uSceneColor.value=RT.scene.texture;
@@ -6124,7 +6223,7 @@ const nature=(()=>{
    const request=await fetch(encoded.endsWith('.glb')?encoded:'data:model/gltf-binary;base64,'+encoded);
    if(!request.ok)throw Error('Animal download failed '+request.status);
    const bytes=await request.arrayBuffer();
-   const gltf=await new RigLib.GLTFLoader().parseAsync(bytes,'');
+   const gltf=await new RigLib.GLTFLoader().setKTX2Loader(gpuTextures).setMeshoptDecoder(IslandCodec.MeshoptDecoder).parseAsync(bytes,'');
    gltf.scene.traverse(o=>{
      if(!o.isMesh)return;
      o.frustumCulled=false;o.receiveShadow=true;o.castShadow=true;
@@ -7010,12 +7109,12 @@ function step(dt){
   waterTick=options.fast&&player.mode!=='ski'?(waterTick+1)%4:0;
   seaHidden=seaVisibility();
   ocean.update(dt,seaHidden);
-  [0,1,2].forEach(i=>{ waterUniforms['uDisp'+i].value=ocean.disp[i]; waterUniforms['uDeriv'+i].value=ocean.deriv[i]; });
+  for(let i=0;i<3;i++){waterUniforms['uDisp'+i].value=ocean.disp[i];waterUniforms['uDeriv'+i].value=ocean.deriv[i]}
   const f=player.mode==='ski'?jet:player.pos;
   if(!waterTick)wake.update(f.x,f.z,waterDebt);
   if(!waterTick){ripples.update(f.x,f.z,waterDebt);waterDebt=0}
   deform.update(f.x,f.z,dt);
-  const range=Q().far;
+  const range=QUALITY[qualityIndex].far;
   for(const c of culled){ const s=c.mesh.geometry.boundingSphere; c.mesh.visible=camera.position.distanceTo(s.center)-s.radius < c.far*range; }
   updateLOD(camera.position, range);
   stream();
@@ -7153,4 +7252,4 @@ $('play').textContent=expedition?'Begin survival':'Explore island'; $('play').di
 for(const kind of ['grass']){ const v=parseFloat(store.get(kind)); setAmount(kind, TEST&&TEST[kind]!==undefined ? TEST[kind] : (Number.isFinite(v)?v:.75)); }
 forest.setDensity(TEST&&TEST.trees!==undefined ? TEST.trees : .7);
 /* the impostor cards are photographs of the trees, so wait for the leaf textures */
-Promise.all([nature.ready,...assetReady,preparePlants(),refreshSurfaces()]).then(()=>{ bakeImpostors(); ready(); }).catch(e=>fatal('Could not build the island: '+e.message));
+Promise.all([nature.ready,...assetReady,preparePlants(),refreshSurfaces()]).then(()=>{ if(groundSource)gpuTextures.dispose(); bakeImpostors(); ready(); }).catch(e=>fatal('Could not build the island: '+e.message));
