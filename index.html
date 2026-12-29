@@ -29,6 +29,16 @@ section:not(#top),footer{padding:95px 6%;max-width:1750px;margin:auto}.line,foot
 @media(max-width:820px){header{padding:20px 5%}nav{display:none}.cards,#grid{grid-template-columns:repeat(2,1fr);gap:10px}.rail{right:3%;padding:4px;top:53%}.tool{width:40px;height:40px}.lower{bottom:4%}.dock{padding:5px;gap:0}.dock button{flex-direction:column;gap:5px;font-size:12px;padding:8px 0;width:17.5vw;max-width:97px;border-radius:50px}.swatch{width:24px;height:24px}#hint{bottom:16%}.brand{font-size:19px;gap:5px}.brand svg{width:30px}#theme{height:38px;width:72px}#theme:before{width:29px;height:29px}.dark #theme:before{transform:translateX(33px)}header .cta{height:38px;font-size:13px;gap:6px;padding:0 13px}section:not(#top){padding:64px 5%}.tags button{font-size:12px;padding:10px 12px}#grid button{aspect-ratio:.85;border-radius:17px}#grid b{font-size:16px}p{font-size:16px}}
 @media(max-width:620px){.cards{grid-template-columns:1fr}.rail{top:58%}.links{flex-direction:row}#hint{bottom:calc(4% + 90px);font-size:13px}.lower>a{display:flex;position:absolute;bottom:-20px;left:50%;transform:translateX(-50%);font-size:11px;white-space:nowrap}.lower{bottom:35px}.tool:after{display:none}.dock button{font-size:11px}.tool{width:36px;height:39px}.actions{gap:9px}.actions button{font-size:13px;padding:11px 13px}#grid em{font-size:16px}#grid span{font-size:11px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+#palm-showcase{padding-top:0}
+.cay-preview{display:grid;position:relative;overflow:hidden;border-radius:24px;color:#fff;background:#11241c;isolation:isolate;min-height:390px;aspect-ratio:2.55}
+.cay-preview img,.cay-preview:before{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 46%;z-index:-2;transition:transform .65s}
+.cay-preview:before{content:"";background:linear-gradient(90deg,#061910ed,transparent 73%),linear-gradient(0deg,#081d125e,transparent);z-index:-1}
+.cay-preview:hover img{transform:scale(1.025)}
+.cay-info{align-self:end;padding:5%;max-width:510px}
+.cay-info h2{font-size:clamp(48px,6vw,94px);margin:14px 0;letter-spacing:-.06em;line-height:1}
+.cay-info p{line-height:1.48;margin:0 0 24px;color:#f1f6f2}
+.cay-info strong{background:white;color:#152a20;display:inline-block;border-radius:44px;font-size:15px;padding:15px 23px}
+@media(max-width:760px){.cay-preview{aspect-ratio:auto;min-height:440px}.cay-preview img{object-position:62% center}.cay-preview:before{background:linear-gradient(0deg,#061910f5,transparent)}.cay-info{padding:24px}}
 </style></head><body>
 <main><section id="top" aria-label="Interactive material playground">
 <div id="stage"><canvas id="show" tabindex="0" aria-label="Drag the object or use arrow keys to move it. Press space to strike."></canvas><div id="touch"></div></div>
@@ -49,5 +59,10 @@ section:not(#top),footer{padding:95px 6%;max-width:1750px;margin:auto}.line,foot
 <section id="library"><div class="label">The collection</div><div class="line"><h2>3D library</h2><p>Explore 50 rotating models. Pick one to spin it, test it with the hammer or download it for Blender.</p></div><div class="tags"></div><div id="gallery"><div id="grid"></div><canvas id="thumbs" aria-hidden="true"></canvas></div><div class="actions"><button id="prev" aria-label="Previous page">←</button><span id="page" aria-live="polite"></span><button id="next" aria-label="Next page">→</button><button id="spin">Pause rotation</button></div></section>
 <section id="work"><div class="label">Product design</div><div class="line"><h2>Selected work</h2><p>Three concept sites, each paired with the editable Blender scene behind its product render.</p></div>
 <div class="cards"><article><a href="halo.html"><figure><img loading="lazy" src="halo.png" alt="Halo table lamp"></figure></a><div class="links"><a href="halo.html">Halo ↗<small>Lighting · Landing page</small></a><a download href="halo.blend">.blend ↓</a></div></article><article><a href="forma.html"><figure><img loading="lazy" src="forma.png" alt="Forma fragrance bottle"></figure></a><div class="links"><a href="forma.html">Forma ↗<small>Fragrance · Landing page</small></a><a download href="forma.blend">.blend ↓</a></div></article><article><a href="mono.html"><figure><img loading="lazy" src="mono.png" alt="Mono speaker"></figure></a><div class="links"><a href="mono.html">Mono ↗<small>Audio · Landing page</small></a><a download href="mono.blend">.blend ↓</a></div></article></div></section>
+<section id="palm-showcase" aria-label="Browser game">
+<a class="cay-preview" href="palm-cay/"><img loading="lazy" width="1056" height="594" src="palm-cay/cover.jpg" alt="Tyrannosaurus in a sunlit clearing">
+<div class="cay-info"><span class="label">Browser game &nbsp; / &nbsp; WebGL 2</span><h2>Palm Cay</h2>
+<p>Walk through a prehistoric forest, fly over the highlands and spot a mosasaur from the shore.</p>
+<strong>Play Palm Cay &nbsp; ↗</strong></div></a></section>
 <section id="contact"><div class="label">Work with Sushant</div><h2>Have a project in mind?</h2><p>I build responsive landing pages, 3D product visuals and interactive web experiences. Tell me what you’re making and when you need it.</p><a class="cta" href="https://www.fiverr.com/sushantk13">Message me on Fiverr ↗</a></section></main>
 <footer>© Sushant · India <a href="#top">Back to top ↑</a></footer><script src="art.js?v=glass2"></script></body></html>

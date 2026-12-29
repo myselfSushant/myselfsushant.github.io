@@ -1,0 +1,1 @@
+const rigSources=["wildlife-0.glb", "wildlife-1.glb", "wildlife-2.glb", "wildlife-3.glb"];
