@@ -1511,19 +1511,24 @@ terrainMat.onBeforeCompile = sh=>{
 /* ---------- terrain that refines around the camera: a quadtree of 33×33 tiles, 1 m cells up close ---------- */
 const terrain = (()=>{
   const group=new THREE.Group(); scene.add(group);
-  const N=32;
+
   const overlaps=(x,z,s)=>{
     if(x<420&&x+s>-420&&z<420&&z+s>-420) return true;
     return ISLES.some(i=>{ const dx=Math.max(x-i.x,0,i.x-(x+s)), dz=Math.max(z-i.z,0,i.z-(z+s)); return dx*dx+dz*dz<(i.R+320)*(i.R+320); });
   };
   const node=(x,z,s)=>({x,z,s,mesh:null,built:false,kids:null,land:overlaps(x,z,s)});
   const root=node(-4096,-5200,8192);
+  function layout(N){
   const idx=[];
   for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const a=j*(N+1)+i; idx.push(a,a+N+1,a+1, a+N+1,a+N+2,a+1); }
   const V=(N+1)*(N+1), edges=[i=>i, i=>N*(N+1)+i, i=>i*(N+1), i=>i*(N+1)+N];
   edges.forEach((at,e)=>{ for(let i=0;i<N;i++){ const a=at(i), b=at(i+1), c=V+e*(N+1)+i, d=c+1; idx.push(a,c,b, b,c,d, a,b,c, b,d,c); } });
   const IDX=new Uint16Array(idx);
+  return {N,IDX,V,edges};
+  }
+  const coarse=layout(32), detailed=layout(64);
   function build(n){
+    const {N,IDX,V,edges}=n.fine?detailed:coarse;
     n.built=true;
     if(!n.land) return;
     const st=n.s/N, M=N+3, H=new Float32Array(M*M), D=new Float32Array(M*M);
@@ -1562,6 +1567,13 @@ const terrain = (()=>{
        inches proud of the true surface and hides their feet until you come close */
     const reach=Math.max(n.s*K, FINE);
     if(n.land && n.s>32 && dist<reach){
+      // One continuous 1 m grid replaces four sibling tiles and their interior skirts.
+      if(n.s===64){
+        if(!n.kids)n.kids=[Object.assign(node(n.x,n.z,64),{fine:true})];
+        const f=n.kids[0];
+        if(!f.built&&budget>0){build(f);budget-=4}
+        show(n,!f.built);show(f,f.built);return;
+      }
       if(!n.kids){ const h=n.s/2; n.kids=[node(n.x,n.z,h),node(n.x+h,n.z,h),node(n.x,n.z+h,h),node(n.x+h,n.z+h,h)]; }
       let ready=true;
       for(const k of n.kids) if(!k.built){ if(budget>0){ build(k); if(k.mesh) budget--; } else ready=false; }
@@ -1806,7 +1818,9 @@ function scatter(geo, m, items, o={}){
       g.setAttribute('aBase', new THREE.InstancedBufferAttribute(a,3));
     }
     const mesh=new THREE.InstancedMesh(g, m.mat||m, list.length);
-    if(o.far) culled.push({mesh, far:o.far});
+    // The geometry carries the world-space bounds of the entire batch.
+    mesh.frustumCulled=true;
+    if(o.far&&!o.at) culled.push({mesh, far:o.far});
     list.forEach((it,i)=>{ mesh.setMatrixAt(i,it.matrix); if(it.color) mesh.setColorAt(i,it.color); });
     if(m.depth) mesh.customDepthMaterial=m.depth;
     mesh.castShadow=o.cast!==false; mesh.receiveShadow=o.receive!==false;
@@ -1821,12 +1835,12 @@ const lods = [];
 function scatterLOD(hi, lo, m, items, o){
   if(!items.length) return;
   const a=scatter(hi,m,items,o), b=scatter(lo,m,items,o);
-  a.forEach((h,i)=>{ b[i].visible=false; lods.push({hi:h, lo:b[i], at:o.at, near:true}); });
+  a.forEach((h,i)=>{ b[i].visible=false; lods.push({hi:h, lo:b[i], at:o.at, far:o.far||Infinity, active:true, near:true}); });
 }
 function updateLOD(cam, range){
-  for(const l of lods){ const s=l.hi.geometry.boundingSphere; l.near=cam.distanceTo(s.center)-s.radius < l.at*range; l.hi.visible=l.near; l.lo.visible=!l.near; }
+  for(const l of lods){ const s=l.hi.geometry.boundingSphere; const d=cam.distanceTo(s.center)-s.radius; l.active=d<l.far*range; l.near=d<l.at*range; l.hi.visible=l.active&&l.near; l.lo.visible=l.active&&!l.near; }
 }
-function mirrorLOD(on){ for(const l of lods){ l.hi.visible=!on&&l.near; l.lo.visible=on||!l.near; } }
+function mirrorLOD(on){ for(const l of lods){ l.hi.visible=l.active&&!on&&l.near; l.lo.visible=l.active&&(on||!l.near); } }
 
 /* ---------------- textures painted in code ---------------- */
 /* canvas art to a mip-mapped cut-out; transparent texels take the leaf colour so edges stay clean */
@@ -3069,7 +3083,7 @@ const DETAIL = [
 
 // Capacity is a reservation. Only the occupied range changed in this gather.
 function uploadLive(m,n){
- m.count=n;
+ m.count=n; m.visible=n>0;
  if(!n)return;
  for(const attr of [m.instanceMatrix,m.instanceColor,m.geometry.attributes.aRoot]){
    if(!attr)continue;
@@ -3098,7 +3112,7 @@ const forest = (()=>{
   const near=SPEC.map(s=>[s.hi,s.mid,s.far,s.lo].map((parts,l)=>make(parts,CAP[l],l)));
   // Trees and grass share the same shadow falloff through the forest edge.
   for(const mat of new Set(near.flat(2).map(m=>m.material))) farShaded(mat);
-  const tiles=new Map(), TS=TCELL*4;
+  const tiles=new Map(), SIDE=6, TS=TCELL*SIDE;
   let lastPitch=0;let density=.7, range=1, detail=DETAIL[2], lastX=1e9, lastZ=1e9, lastYaw=9, dirty=true;
   const count=[];
 
@@ -3194,7 +3208,7 @@ const forest = (()=>{
 
   function buildTile(i,j){
     const all=[];
-    for(let b=0;b<4;b++) for(let a=0;a<4;a++){ const c=treeCell(i*4+a, j*4+b); for(let k=0;k<c.length;k+=8) all.push([c,k]); }
+    for(let b=0;b<SIDE;b++) for(let a=0;a<SIDE;a++){ const c=treeCell(i*SIDE+a, j*SIDE+b); for(let k=0;k<c.length;k+=8) all.push([c,k]); }
     const t={mesh:null, ranks:null, x:(i+.5)*TS, z:(j+.5)*TS};
     if(all.length){
       all.sort((p,q)=>p[0][p[1]+6]-q[0][q[1]+6]);
@@ -3412,7 +3426,7 @@ const undergrowth = (()=>{
     cells.set(key,c); if(cells.size>900) cells.delete(cells.keys().next().value);
     return c;
   }
-  let lx=1e9, lz=1e9, lastD=-1, lastQ=-1;const previousLook=V3(), clip=new THREE.Frustum(),vpClip=new THREE.Matrix4();
+  let lx=1e9, lz=1e9, lastD=-1, lastQ=-1;const underLook=V3(),previousLook=V3(), clip=new THREE.Frustum(),vpClip=new THREE.Matrix4();
   function plant(m,at,p){
     const e=m.instanceMatrix.array,o=at*16,s=p.s,co=s*Math.cos(p.yaw),si=s*Math.sin(p.yaw);
     e[o]=co;e[o+2]=-si;e[o+5]=s;e[o+8]=si;e[o+10]=co;
@@ -3424,13 +3438,13 @@ const undergrowth = (()=>{
     update(cam, density, quality, hurry){
       rootField.uniforms.uRootPower.value=+options.groves;
       if(!options.groves){for(const k of KINDS)for(const m of k.meshes)if(m)m.visible=false;lastD=-1;return;}
-      for(const k of KINDS)for(const m of k.meshes)if(m)m.visible=true;
-      if(!hurry && Math.hypot(cam.x-lx,cam.z-lz)<1. && density===lastD && quality===lastQ&&camera.getWorldDirection(V3()).dot(previousLook)>.993)return;
+
+      if(!hurry && Math.hypot(cam.x-lx,cam.z-lz)<1. && density===lastD && quality===lastQ&&camera.getWorldDirection(underLook).dot(previousLook)>.993)return;
       camera.getWorldDirection(previousLook);
       clip.setFromProjectionMatrix(vpClip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
       rootField.paint(cam,density,cell);lx=cam.x; lz=cam.z; lastD=density; lastQ=quality;
       const R=DETAIL[options.distance?quality:Math.min(quality,1)].under;
-      const facing=camera.getWorldDirection(V3()), flat=Math.hypot(facing.x,facing.z); edgeU.value=R; const n=KINDS.map(()=>[0,0]), limit=.25+density*.75;
+      const facing=camera.getWorldDirection(underLook), flat=Math.hypot(facing.x,facing.z); edgeU.value=R; const n=KINDS.map(()=>[0,0]), limit=.25+density*.75;
       for(let j=Math.floor((cam.z-R)/CELL); j<=Math.floor((cam.z+R)/CELL); j++)
       for(let i=Math.floor((cam.x-R)/CELL); i<=Math.floor((cam.x+R)/CELL); i++)
         for(const p of cell(i,j)){
@@ -6458,11 +6472,15 @@ const nature=(()=>{
    obj.frustumCulled=false;parent.add(obj);return buf.attributes.position
  };
  const foam=points(710,0xe6f3ef,.49,fragments),dust=points(84,0xffe8af,.022,drift);
- const insects=group();
- for(let i=0;i<26;i++){
-   const bug=group(insects),wing=std([0x59a1c1,0xcf8135,0xf4e59e][i%3]);
-   for(let e of [-1,1])mesh(sphere,wing,e*.026,0,0,bug).scale.set(i%3?.029:.057,.004,i%3?.035:.011);
-   mesh(sphere,std(0x29321e),0,0,0,bug).scale.set(.006,.006,i%3?.029:.069)
+ const insects=new THREE.InstancedMesh(sphere,lit(new THREE.MeshStandardMaterial({roughness:.75})),78);
+ insects.frustumCulled=false; insects.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+ const bugColors=[0x59a1c1,0xcf8135,0xf4e59e,0x29321e].map(v=>new THREE.Color(v));
+ const bugPose=new THREE.Object3D(),partPose=new THREE.Object3D(),bugMatrix=new THREE.Matrix4();
+ insects.count=0;scene.add(insects);
+ function drawBugPart(x,y,w,h,l,c){
+   partPose.position.set(x,y,0);partPose.scale.set(w,h,l);partPose.updateMatrix();
+   insects.setMatrixAt(insects.count,bugMatrix.multiplyMatrices(bugPose.matrix,partPose.matrix));
+   insects.setColorAt(insects.count++,bugColors[c]);
  }
  const thicket=group();let built=false;
  function grow(){
@@ -6482,16 +6500,16 @@ const nature=(()=>{
   }
   built=true;
  }
- let next=0,stream;
+ const audioRight=V3(),audioDir=V3();let next=0,stream;
  function sound(t,p,d){
   const c=audio.ctx;if(!c)return;
   if(!stream){
     const s=c.createBufferSource(),f=c.createBiquadFilter(),g=c.createGain(),pan=c.createStereoPanner();
     f.frequency.value=1330;s.buffer=audio.noise;s.loop=true;s.connect(f).connect(g).connect(pan).connect(audio.lp);g.gain.value=0;s.start();stream={g,pan}
   }
-  const right=V3().setFromMatrixColumn(camera.matrixWorld,0);
+  const right=audioRight.setFromMatrixColumn(camera.matrixWorld,0);
   stream.g.gain.setTargetAtTime(options.ambience?.34*(1-smooth(6,80,d)):0,c.currentTime,.12);
-  stream.pan.pan.value=right.dot(V3(420,0,-800).sub(p).normalize());
+  stream.pan.pan.value=right.dot(audioDir.set(420,0,-800).sub(p).normalize());
   if(!options.ambience||t<next||!audio.on)return;
   next=t+1+r()*3;
   const src=c.createBufferSource(),fl=c.createBiquadFilter(),gain=c.createGain(),pan=c.createStereoPanner(),now=c.currentTime;
@@ -6521,11 +6539,21 @@ const nature=(()=>{
    }
    dust.needsUpdate=drift.visible;foam.needsUpdate=fragments.visible;
    insects.visible=options.wildlife&&!U.uNight.value;
-   if(insects.visible)insects.children.forEach((b,i)=>{
-     const x=32*Math.round((p.x-i*13)/32)+i*13+Math.sin(t+i)*1.7,z=32*Math.round((p.z-i*7)/32)+i*7+Math.cos(t*.72+i)*1.8;
-     b.position.set(x,Math.max(0,groundH(x,z))+.83+.31*Math.sin(i+t*2),z);b.rotation.y=t+i;b.children[0].position.y=b.children[1].position.y=Math.sin(t*32+i)*.025;
-     b.scale.setScalar(1-smooth(10,14,p.distanceTo(b)));
-   });
+   if(insects.visible){
+     insects.count=0;
+     for(let i=0;i<26;i++){
+       const x=32*Math.round((p.x-i*13)/32)+i*13+Math.sin(t+i)*1.7,z=32*Math.round((p.z-i*7)/32)+i*7+Math.cos(t*.72+i)*1.8;
+       if((p.x-x)**2+(p.z-z)**2>=196)continue;
+       bugPose.position.set(x,Math.max(0,groundH(x,z))+.83+.31*Math.sin(i+t*2),z);
+       const dist=p.distanceTo(bugPose.position);if(dist>=14)continue;
+       bugPose.rotation.y=t+i;bugPose.scale.setScalar(1-smooth(10,14,dist));bugPose.updateMatrix();
+       const c=i%3,y=Math.sin(t*32+i)*.025,w=c?.029:.057,l=c?.035:.011;
+       drawBugPart(-.026,y,w,.004,l,c);drawBugPart(.026,y,w,.004,l,c);
+       drawBugPart(0,0,.006,.006,c?.029:.069,3);
+     }
+     insects.visible=insects.count>0;
+     if(insects.visible){ insects.instanceMatrix.needsUpdate=true; insects.instanceColor.needsUpdate=true; }
+   }
    roam(dt,t,p);sound(t,p,d)
  }
  return {configure,update,animals,roam,ready,fliers}
@@ -7024,14 +7052,24 @@ function idleCamera(dt){
 }
 
 let last=0, slow=0, frames=0, slowWindow=0, autoQuality=store.get('quality')===null;
+document.addEventListener('visibilitychange',()=>{
+  last=slowWindow=frames=0;
+  keys.clear();
+  resetHistory();
+});
+const audioFrame={};
 function loop(now){
   requestAnimationFrame(loop);
+  if(document.hidden)return;
   const raw=(now-(last||now))/1000; last=now;
   const dt=clamp(raw,1/240,1/20);
   if(settingsOpen||paused||run.s.over){last=now;return;}
   step(dt); render(); updateHUD(dt);
   meter.step(raw);adjustResolution(raw,dt);
-  audio.update(dt,{coast:coastD(camera.position.x,camera.position.z), time:U.uTime.value, speed:player.mode==='ski'?jet.speed:0, ski:player.mode==='ski', under:player.under, night:!!U.uNight.value});
+  audioFrame.coast=coastD(camera.position.x,camera.position.z);
+  audioFrame.time=U.uTime.value;audioFrame.ski=player.mode==='ski';
+  audioFrame.speed=audioFrame.ski?jet.speed:0;audioFrame.under=player.under;
+  audioFrame.night=!!U.uNight.value;audio.update(dt,audioFrame);
   /* step the graphics down if the machine is struggling */
   if(!meter.active && autoQuality && !options.dynamic && game.started && raw<.5 && document.visibilityState==='visible'){
     slowWindow+=raw; frames++;
