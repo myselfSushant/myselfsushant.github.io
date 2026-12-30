@@ -4,18 +4,29 @@ const rootField=(()=>{
  const n=384,size=64,tex=new THREE.DataTexture(new Uint8Array(n*n),n,n,THREE.RedFormat);
  tex.minFilter=tex.magFilter=THREE.LinearFilter;tex.needsUpdate=true;
  const origin=new THREE.Vector2(1e6,1e6);
- let prev=-1;
+ let prev=-1,lastGrass;const scroll=new Uint8Array(n*n);
  function paint(cam,density,cell){
   const x=Math.floor(cam.x/6)*6-29,z=Math.floor(cam.z/6)*6-29;
-  if(x===origin.x&&z===origin.y&&density===prev)return;
-  prev=density;origin.set(x,z);
-  const data=tex.image.data;data.fill(0);
+  const dx=(x-origin.x)*6,dz=(z-origin.y)*6;
+  const stable=density===prev&&lastGrass===options.grass;
+  if(!dx&&!dz&&stable)return;
+  const data=tex.image.data;
+  const reuse=stable&&Math.abs(dx)<n&&Math.abs(dz)<n;
+  const left=Math.max(0,-dx),right=Math.min(n,n-dx),top=Math.max(0,-dz),bottom=Math.min(n,n-dz);
+  if(reuse){
+    scroll.fill(0);
+    if(!dx)scroll.set(data.subarray((top+dz)*n,(bottom+dz)*n),top*n);
+    else for(let j=top;j<bottom;j++)scroll.set(data.subarray((j+dz)*n+left+dx,(j+dz)*n+right+dx),j*n+left);
+    data.set(scroll);
+  }else data.fill(0);
+  prev=density;lastGrass=options.grass;origin.set(x,z);
   function mark(px,pz,r,power){
    const u=(px-x)*6-.5,v=(pz-z)*6-.5,w=r*6;
+   if(reuse&&u-w>=left&&u+w<right&&v-w>=top&&v+w<bottom)return;
    for(let j=Math.max(0,Math.ceil(v-w));j<=Math.min(n-1,v+w);j++)
    for(let i=Math.max(0,Math.ceil(u-w));i<=Math.min(n-1,u+w);i++){
      const d=Math.max(0,1-((i-u)**2+(j-v)**2)/(w*w)),idx=j*n+i;
-     data[idx]=Math.max(data[idx],power*d*d);
+     data[idx]=Math.max(data[idx],Math.min(255,power*d*d));
    }
   }
   for(let j=Math.floor((z-3)/24);j<=Math.floor((z+67)/24);j++)
@@ -27,7 +38,12 @@ const rootField=(()=>{
   for(let j=Math.floor((z-4)/TCELL);j<=Math.floor((z+68)/TCELL);j++)
   for(let i=Math.floor((x-4)/TCELL);i<=Math.floor((x+68)/TCELL);i++){
     const c=treeCell(i,j);
-    for(let k=0;k<c.length;k+=8)if(c[k+6]<density)mark(c[k],c[k+2],(c[k+5]<3?.99:1.95)*c[k+3],218)
+    for(let k=0;k<c.length;k+=8)if(c[k+6]<density){
+      const palm=c[k+5]<3,scale=c[k+3];
+      mark(c[k],c[k+2],(palm?1.27:1.95)*scale,186);
+      mark(c[k],c[k+2],(palm?1.04:1.23)*scale,255);
+      if(palm)mark(c[k],c[k+2],.88*scale,430);
+    }
   }
   tex.needsUpdate=true;
  }
