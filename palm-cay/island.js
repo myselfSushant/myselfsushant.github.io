@@ -1000,8 +1000,10 @@ const waterMat = new THREE.ShaderMaterial({
     /* ---- what is below the surface ---- */
     float zBase=sceneZ(uv);
     float thick0=max(zBase-surfZ,0.);
-    vec2 off=N.xz*.052*clamp(thick0*.7,0.,1.)/(1.+surfZ*.025);
-    vec2 ruv=uv+off;
+    // Project the slope into the camera plane and bound displacement by depth.
+    vec2 screenBend=(mat3(viewMatrix)*vec3(-N.x,0.,-N.z)).xy;
+    vec2 off=screenBend*vec2(uRes.y/uRes.x,1.)*min(.105,.37*thick0/max(1.,surfZ));
+    vec2 ruv=clamp(uv+off,.001,.999);
     float zr=sceneZ(ruv);
     if(zr<surfZ){ ruv=uv; zr=zBase; }
     vec3 refr=textureLod(uSceneColor,ruv,0.).rgb;
@@ -1010,16 +1012,16 @@ const waterMat = new THREE.ShaderMaterial({
     float vert=max(vWorld.y-floorP.y,0.);
     vec3 basePt=cameraPosition+(vWorld-cameraPosition)*(zBase/surfZ);
     float thinV=max(vWorld.y-basePt.y,0.);
-    vec3 T=exp(-vec3(.46,.075,.056)*(path*.55+vert*.75));
-    vec3 shallow=mix(vec3(.006,.31,.27), vec3(.030,.17,.15), uGloom), deepC=mix(vec3(.001,.030,.086), vec3(.006,.024,.032), uGloom);
-    vec3 scat=mix(shallow,deepC,smoothstep(1.4,12.,vert));
+    vec3 T=exp(-vec3(.385,.097,.069)*(path*.64+vert*.76));
+    vec3 shallow=mix(vec3(.011,.193,.164), vec3(.030,.17,.15), uGloom), deepC=mix(vec3(.002,.037,.070), vec3(.006,.024,.032), uGloom);
+    vec3 scat=mix(shallow,deepC,smoothstep(1.1,10.5,vert*(1.+.44*(churn.r-.5))));
     scat*=lightAmt*.46+skyAmb*.34;
     vec3 body=refr*T + scat*(1.-T);
 
     /* light pushing through the wave crests */
     float crestH=clamp(vWorld.y*1.5+.15,0.,1.);
     float sss=pow(max(dot(-V,normalize(vec3(L.x,0.,L.z))),0.),3.)*crestH + crestH*.12;
-    body+=vec3(.01,.24,.20)*sss*lightAmt*.34*smoothstep(1.,6.,vert);
+    body+=vec3(.013,.178,.149)*sss*lightAmt*.34*smoothstep(1.,6.,vert);
     /* air mixed into the wake turns it pale turquoise */
     body=mix(body,vec3(.058,.121,.067)*lightAmt,.67*smoothstep(36.,86.,vInfo.y));float aer=smoothstep(.02,.6,wk);
     body=mix(body, vec3(.07,.46,.43)*(lightAmt*.42+skyAmb*.3), aer*.62);
@@ -1065,8 +1067,9 @@ const waterMat = new THREE.ShaderMaterial({
     col+=uSunCol*uSunI*min(spec,mix(1.,5.5,open))*step(0.,L.y);
     vec4 g1=texture(uDeriv2, vP/(uLen.z*.19)+vec2(uTime*.013,uTime*.009));
     vec4 g2=texture(uDeriv2, vP.yx/(uLen.z*.29)-vec2(uTime*.011,-uTime*.007));
-    vec3 Ng=normalize(N+vec3(-(g1.x+g2.x),0.,-(g1.y+g2.y))*.55);
-    float glint=pow(max(dot(Ng,H),0.),1100.)*smoothstep(.86,.985,nh);
+    vec3 Ng=normalize(N+vec3(-(g1.x+g2.x),0.,-(g1.y+g2.y))*.46);
+    float footprint=clamp(length(fwidth(Ng))*.8,0.,1.);
+    float glint=pow(max(dot(Ng,H),0.),1100./(1.+10.*footprint))/(1.+10.*footprint)*smoothstep(.86,.985,nh);
     col+=uSunCol*uSunI*glint*4.5*open*(1.-smoothstep(120.,520.,dist))*step(0.,L.y)*(1.-.6*uNight);
 
     /* ---- foam ---- */
@@ -1105,6 +1108,8 @@ const waterMat = new THREE.ShaderMaterial({
     float l1=texture(uFoam,fp*.17+vec2(uTime*.006,uTime*.004)).r;
     float l2=texture(uFoam,fp.yx*.37-vec2(uTime*.009,uTime*.007)).b;
     float lace=l1*.62+l2*.38;
+    // Open up the prop wash into ribbons instead of a solid white stripe.
+    cov*=1.-.46*wk*(1.-smoothstep(.27,.72,l2+.34*(churn.a-.5)));
     float residue=smoothstep(.2,.52,c)*(1.-smoothstep(.52,.97,c))*win;
     cov=join(cov,residue*.47*smoothstep(.24,.68,l2));
     // Break up the swash into discontinuous tongues and patchy backwash.
@@ -4159,12 +4164,12 @@ const grass = (()=>{
     g.setIndex(idx);
     const cells=new THREE.InstancedBufferAttribute(new Int16Array(2*117000),2);
     g.setAttribute("rootOffset",cells);
-    const own={uS:{value:1}, uN:{value:2}};
+    const own={uS:{value:1}, uN:{value:2},uGrassBand:{value:l},uGrassReach:{value:REACH[l]},uGrassSalt:{value:l*7919+13}};
     const mat=lit(new THREE.MeshStandardMaterial({roughness:.91, metalness:0, side:THREE.DoubleSide}));
     mat.onBeforeCompile=sh=>{
       Object.assign(sh.uniforms, visual,uniforms, own);
       sh.vertexShader=`
-        uniform float uS; uniform int uN;
+        uniform float uS,uGrassReach; uniform int uN,uGrassBand,uGrassSalt;
         uint gHash(uint x){ x^=x>>16; x*=0x7feb352du; x^=x>>15; x*=0x846ca68bu; x^=x>>16; return x; }
         float gRnd(uint h){ return float(h>>8)*(1./16777216.); }
         uniform sampler2D uHeightTex,uNoise; uniform vec2 uHOrigin; uniform float uTime,uWindT,uFill; uniform vec2 uWind,uHut,uRoost; uniform vec3 uPlayer;uniform float uTracksActive; uniform sampler2D uTrail,uShadeMap; uniform vec2 uTrailOrigin; uniform float uMoist;
@@ -4176,12 +4181,12 @@ const grass = (()=>{
           {
             ivec2 at=ivec2(floor(cameraPosition.xz/uS+.5)+mat2(uGrid.x,-uGrid.y,uGrid.y,uGrid.x)*rootOffset);
             bool coarser=false;
-            uint h0=gHash(uint(at.x)*0x9e3779b9u ^ gHash(uint(at.y)+${(l*7919+13)}u));
+            uint h0=gHash(uint(at.x)*0x9e3779b9u ^ gHash(uint(at.y)+uint(uGrassSalt)));
             uint h1=gHash(h0+1u), h2=gHash(h0+2u), h3=gHash(h0+3u), h4=gHash(h0+4u), h5=gHash(h0+5u);
             vec4 aRnd=vec4(gRnd(h0), gRnd(h1), gRnd(h2)*6.2831853, gRnd(h3));
             vec2 wp=(vec2(at)+(vec2(gRnd(h4),gRnd(h5))-.5)*1.31)*uS;
             /* the two finest levels gather into tufts: each blade is drawn toward its tuft's middle and leans away from it */
-            if(length(wp-cameraPosition.xz)>${REACH[l]}.0+.37){gl_Position=vec4(2.,2.,2.,1.);return;}
+            if(length(wp-cameraPosition.xz)>uGrassReach+.37){gl_Position=vec4(2.,2.,2.,1.);return;}
             vec2 fan=vec2(0.); float dome=1.;
             ${l<2?`{ vec2 g=mat2(.8,.6,-.6,.8)*wp/.3, gi=floor(g);
               uint c0=gHash(uint(int(gi.x))*0x9e3779b9u ^ gHash(uint(int(gi.y))+77u));
@@ -4192,7 +4197,7 @@ const grass = (()=>{
             vec4 info4=textureLod(uHeightTex,huv,0.); vec3 info=info4.rgb;
             vec4 clipGrass=projectionMatrix*viewMatrix*vec4(wp.x,info.r+.6,wp.y,1.);
             if(coarser || any(greaterThan(abs(clipGrass.xy),vec2(clipGrass.w)+2.5*vec2(projectionMatrix[0].x,projectionMatrix[1].y)+1.5))){gl_Position=vec4(2.,2.,2.,1.);return;}
-            if(info4.r<1.42||info4.g<8.||length(wp-cameraPosition.xz)>${REACH[l]}.0){
+            if(info4.r<1.42||info4.g<8.||length(wp-cameraPosition.xz)>uGrassReach){
               gl_Position=vec4(2.,2.,2.,1.);return;
             }
             // Discard a whole clump before evaluating wind or shade. Keep a
@@ -4206,7 +4211,7 @@ const grass = (()=>{
             float dist=length(wp-cameraPosition.xz);
             // Overlap varies by clump. At a fixed position it stays constant as time advances.
             float stagger=.925+.075*gRnd(gHash(h0+19u));
-            float reachD=${REACH[l]}.0*stagger;
+            float reachD=uGrassReach*stagger;
             float fade=1.-smoothstep(reachD*.70,reachD*.992,dist);
             // Horizontal coverage stays continuous over valleys. Limit the outer fringe to valid height samples.
             vec2 edge=abs(huv-.5);
@@ -4267,7 +4272,7 @@ const grass = (()=>{
              H*=smoothstep(.62,1.88,trailDist);
             }
 
-            bool seedHead=${l===1?"true":"false"} && k3>1.5 && aRnd.w<=.056*open*(.32+.68*swale);
+            bool seedHead=${l<2?'(uGrassBand==1)':'false'} && k3>1.5 && aRnd.w<=.056*open*(.32+.68*swale);
             if(seedHead){
               if(q>.01&&q<.99)q=.849;
               H*=1.36;
@@ -4333,7 +4338,7 @@ const grass = (()=>{
               float wid=(1.+open*.45+stand*.53)*uFill*fade*(.0069+aRnd.x*.0053)*broadening;
               wid=min(wid,fade*H*mix(.25,.49,smoothstep(17.,85.,dist)));
               if(seedHead)wid=fade*.009;
-              bladeP=c+sd*side*wid*${l===0?'(1.-pow(q,2.4)*.96)*(.45+.55*smoothstep(0.,.35,q))':'(1.-q*.93)'};
+              bladeP=c+sd*side*wid*${l<2?'(uGrassBand==0?(1.-pow(q,2.4)*.96)*(.45+.55*smoothstep(0.,.35,q)):(1.-q*.93))':'(1.-q*.93)'};
               if(seedHead) bladeP=c+sd*side*wid;
               vSide=side;
               vec3 n=normalize(cross(sd,tg));
@@ -4426,7 +4431,7 @@ const grass = (()=>{
           #include <fog_fragment>
         }`;
     };
-    mat.customProgramCacheKey=()=>'grass'+l;
+    mat.customProgramCacheKey=()=>'grass'+(l>>1);
     const mesh=new THREE.Mesh(g,mat);
     farShaded(mesh.material); mesh.frustumCulled=false; mesh.receiveShadow=true; mesh.castShadow=false; mesh.layers.set(1);
     scene.add(mesh);
@@ -7471,7 +7476,7 @@ const nature=(()=>{
    tex.wrapS=tex.wrapT=THREE.RepeatWrapping;tex.generateMipmaps=true;
    tex.minFilter=THREE.LinearMipmapLinearFilter;tex.magFilter=THREE.LinearFilter;tex.needsUpdate=true;return tex;
  }
- const film=new THREE.ShaderMaterial({uniforms:{gritMap:{value:gravelField()},projectScene:waterUniforms.uScreenProjection,detailed:{value:1},obstacles:{value:obstacleTex},...contacts,...fordUniforms,back:waterUniforms.uSceneColor,zBuf:waterUniforms.uSceneDepth,screen:waterUniforms.uRes,
+ const film=new THREE.ShaderMaterial({uniforms:{riverSky:U.uSkyCube,gritMap:{value:gravelField()},projectScene:waterUniforms.uScreenProjection,detailed:{value:1},obstacles:{value:obstacleTex},...contacts,...fordUniforms,back:waterUniforms.uSceneColor,zBuf:waterUniforms.uSceneDepth,screen:waterUniforms.uRes,
    nearZ:waterUniforms.uNear,farZ:waterUniforms.uFar,uTime:U.uTime,uNoise:U.uNoise,uSunDir:U.uSunDir,uNight:U.uNight,uSunCol:U.uSunCol},
    transparent:true,depthWrite:false,side:THREE.DoubleSide,
    vertexShader:`varying vec3 P,N; varying vec2 flow;attribute float bend; varying float slopeX;
@@ -7489,7 +7494,7 @@ const nature=(()=>{
    }`,
    fragmentShader:CONTACT_GLSL+`varying vec3 P,N;varying vec2 flow;uniform sampler2D surfaceWave,obstacles;uniform vec2 waveOrigin;uniform float waveRes;
    uniform vec2 screen;
-   uniform sampler2D back,zBuf,gritMap;uniform mat4 projectScene; uniform float detailed;varying float slopeX;
+   uniform samplerCube riverSky;uniform sampler2D back,zBuf,gritMap;uniform mat4 projectScene; uniform float detailed;varying float slopeX;
    uniform float nearZ,farZ;
    float sceneDepth(vec2 tc){
      return nearZ*farZ/(farZ-texture2D(zBuf,tc).x*(farZ-nearZ));
@@ -7533,6 +7538,10 @@ const nature=(()=>{
      n.xz+=across*(.11*split+.13*rock.a*whirl+rock.b*.089*crinkle);
      n.xz+=along*(.14*rock.g+.092*rock.b*fan+.05*rock.a*capillary);
      n.xz+=r.xy*(rock.b+rock.a)*.23;
+     // A fixed standing wave over the submerged lip with travelling ripples behind it.
+     float tongue=rock.g+.74*rock.b+.37*rock.a;
+     float folding=sin(17.*flow.y+split*5.8+2.9*swell.z+1.8*whirl);
+     n.xz+=along*(.134*tongue*folding)+across*(.054*rock.b*fan);
      n=normalize(n);
      float grazing=pow(1.-clamp(dot(eye,n),0.,1.),3.2);
      vec3 reflected=reflect(-eye,n);
@@ -7549,14 +7558,16 @@ const nature=(()=>{
      float wash=smoothstep(.49,.8,.5*fizz.x+.5*fizz.y+.2*chop+.11*whirl);
      float surge=smoothstep(.46,.89,fan*.38+crinkle*.22+fizz.x*.53);
      float lather=rock.g*(.095+.34*wash)+rock.b*(.12*surge+.29*wash)+rock.a*.095*wash;
-     white=min(.68,white*.56+lather);
+     float thread=smoothstep(.51,.84,fizz.y+.24*chop+.14*r.z);
+     float froth=smoothstep(.21,.78,tongue)*(.12+.58*thread)*smoothstep(-.62,.75,folding+chop);
+     white=min(.79,white*.46+lather*.85+froth);
      // Read the actual bed through a shallow refracting surface. Reject displaced
      // samples in front of the water so foreground stones never smear into it.
      vec2 tc=gl_FragCoord.xy/screen;
      float z=1./gl_FragCoord.w;
      float depth=max(0.,sceneDepth(tc)-z);
-     vec2 distortion=(mat3(viewMatrix)*vec3(n.x,0.,n.z)).xy;
-     vec2 through=tc+distortion*min(.044,.31*min(.58,depth)/max(1.,z));
+     vec2 distortion=(mat3(viewMatrix)*vec3(-n.x,0.,-n.z)).xy*vec2(screen.y/screen.x,1.);
+     vec2 through=tc+distortion*min(.098,.49*min(.72,depth)/max(1.,z));
      if(sceneDepth(through)<z)through=tc;
      vec3 bedLight=texture2D(back,through).rgb;
      float column=clamp(depth*max(.12,eye.y),0.,.93);
@@ -7571,12 +7582,13 @@ const nature=(()=>{
      vec3 quartz=mix(vec3(.78,.87,.85),vec3(1.21,.97,.68),grain.g);
      float striae=sin(18.*bed.x+9.*bed.y+6.*swell.x+sin(8.*advect)*1.5);
      float caustic=smoothstep(.77,.99,striae)*smoothstep(.37,.89,grain.b+.2*swell.z);
-     vec3 wetBed=quartz*(.28+grain.r*.95+sand.r*.45)*(.86*luminous+.012*light);
-     bedLight=mix(bedLight,wetBed,fine*.87)*(1.+.29*caustic*fine);
+     vec3 wetBed=quartz*(.28+grain.r*.95+sand.r*.45)*(1.09*luminous+.016*light);
+     bedLight=mix(bedLight,wetBed,fine*.72)*(1.+.44*caustic*fine);
      vec3 absorb=exp(-min(2.6,depth)*vec3(.87,.38,.42));
-     vec3 clear=bedLight*absorb+vec3(.014,.047,.042)*light*(1.-absorb);
+     vec3 clear=bedLight*absorb+vec3(.012,.036,.027)*light*(1.-absorb);
      float overhead=smoothstep(.03,.87,reflected.y);
-     vec3 sky=light*mix(vec3(.014,.032,.019),vec3(.46,.59,.67),(.11+.89*overhead)*gap);
+     vec3 skyLight=textureLod(riverSky,normalize(vec3(reflected.x,abs(reflected.y)+.02,reflected.z)),1.7).rgb;
+     vec3 sky=mix(light*vec3(.015,.031,.013),skyLight,(.12+.7*overhead)*(.22+.78*gap));
      vec3 refl=sky;
      if(detailed>.5 && dist<35. && reflected.y>.01){
        vec4 origin=projectScene*vec4(P,1.);
@@ -7595,7 +7607,7 @@ const nature=(()=>{
          }
        }
      }
-     float fresnel=clamp(.067+.82*grazing+.08*churn,0.,.95);
+     float fresnel=clamp(.043+.89*grazing+.055*churn+.032*tongue,0.,.95);
      float bubbles=(.41*pressure.z+.13*churn)*smoothstep(.43,.79,r.x+.52);
      float glint=pow(max(dot(reflected,uSunDir),0.),630.);
      vec3 color=mix(clear,refl,fresnel)+uSunCol*(.27*shine+1.22*glint)*light+light*vec3(.91,.96,1.)*bubbles;

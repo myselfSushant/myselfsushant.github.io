@@ -14,7 +14,8 @@ let scanGeneration=0;
 let groundSource;
 async function refreshSurfaces(){
  const generation=++scanGeneration;
- await (palmReady??=startPalm());
+ if(options.detail&&!groundSource)groundSource=gpuTextures.loadAsync(compressedLand[0]);
+ await Promise.all([palmReady??=startPalm(),options.detail?groundSource:null]);
  if(generation!==scanGeneration)return;
  const n=!options.detail?1:qualityIndex===2?1024:512;
  if(surfaces.uEarth.value?.image.width===n)return;
