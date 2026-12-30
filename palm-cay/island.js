@@ -5710,6 +5710,79 @@ const villages = (()=>{
 
   return {
     homes, boats, lightAt,
+    launch(){
+      const G=new Geo(),white=C(0xeae4ce), hullRed=C(0xad3723),orange=C(0xff7829),dark=C(0x12222a),stripe=C(0x25343e),alloy=C(0xa8b7bc),glass=C(0x173545),rubber=C(0x171a1d);
+      const rows=hull(G,10.5,3.4,1.7,hullRed,dark,white,{col:C(0x766a57),open:false});
+      // Rails follow the sheer of the hull, with continuous dark rub rails.
+      function tube(x,y,z,X,Y,Z,r,c){
+        const v=V3(X-x,Y-y,Z-z);
+        G.add(new THREE.CylinderGeometry(r,r,v.length(),7),new THREE.Matrix4().compose(V3((x+X)/2,(y+Y)/2,(z+Z)/2),new THREE.Quaternion().setFromUnitVectors(UP,v.normalize()),V3(1,1,1)),c,0);
+      }
+      for(const sign of [-1,1]){
+        for(let i=0;i<18;i++){
+          const a=rows[i],b=rows[i+1],z=sign*a.half,Z=sign*b.half;
+          tube(a.x,a.sheer,z,b.x,b.sheer,Z,.065,rubber);
+          tube(a.x,a.sheer+.61,z,b.x,b.sheer+.61,Z,.022,alloy);
+          tube(a.x,a.sheer+.32,z,b.x,b.sheer+.32,Z,.014,alloy);
+          if(!(i%2))tube(a.x,a.sheer,z,a.x,a.sheer+.61,z,.024,alloy);
+        }
+        for(const x of [-3.3,-1.8,.82,2.52]){
+          const y=x>2?1.08:.91;
+          cyl(G,I,.116,.1,.66,10,x,y-.29,sign*1.69,rubber,.11*sign);
+          cyl(G,I,.119,.117,.045,10,x,y-.17,sign*1.69,white,.11*sign);
+        }
+        for(let j=0;j<3;j++){
+          const x=-1.73+j*1.21;
+          box(G,I,1.08,.61,.042,x,2.08,sign*1.183,glass);
+          box(G,I,1.02,.045,.044,x,2.29,sign*1.186,alloy);
+        }
+        box(G,I,4.12,.135,.044,-.43,1.43,sign*1.19,orange);
+        G.add(new THREE.TorusGeometry(.29,.079,8,28),T(-2.13,1.48,sign*1.27),orange,0);
+        for(const x of [-.29,.29])box(G,I,.115,.075,.165,-2.13+x,1.48,sign*1.27,white);
+        box(G,I,.58,.73,.76,-5.35,.58,sign*.69,stripe,0,0,.08);
+        box(G,I,.61,.12,.75,-5.39,.82,sign*.69,dark);
+        box(G,I,.02,.058,.57,-5.67,.61,sign*.69,alloy);
+        box(G,I,.29,.92,.35,-5.32,-.08,sign*.69,rubber);
+        box(G,I,.14,.16,.12,1.23,2.71,sign*1.24,C(sign>0?0x16af83:0xe4301b));
+      }
+      box(G,I,4.05,1.68,2.35,-.43,1.62,0,white);
+      box(G,I,4.38,.12,2.6,-.42,2.49,0,stripe);
+      box(G,I,4.44,.11,2.64,-.42,2.58,0,orange);
+      for(const side of [-1,1]){
+        box(G,I,.04,.64,1.04,1.6,2.06,side*.554,glass);
+        box(G,I,.04,.64,.55,-2.46,2.04,side*.81,glass);
+        box(G,I,.46,.35,1.3,-3.96,1.015,side*.73,orange);
+        box(G,I,.49,.055,1.32,-3.96,1.2,side*.73,white);
+        for(const dz of [-.45,.45])box(G,I,.51,.39,.05,-3.96,1.035,side*.73+dz,rubber);
+        tube(-1.67,2.62,.69*side,-1.67,3.64,0,.043,white);
+        cyl(G,I,.016,.009,1.58,6,-1.7,3.41,side*.98,alloy,0,0,.12);
+      }
+      box(G,I,.06,1.44,.83,-2.48,1.61,0,stripe);
+      box(G,I,.035,.6,.64,-2.52,2,0,glass);
+      box(G,I,.31,.09,2.41,-1.66,3.36,0,alloy);
+      cyl(G,I,.22,.22,.13,14,-1.66,3.78,0,white);
+      cyl(G,I,.11,.11,.22,12,-1.66,3.99,0,orange);
+      box(G,I,1.65,.09,1.8,.32,2.69,0,dark);
+      for(let j=0;j<5;j++)box(G,I,1.64,.015,.024,.32,2.741,j*.39-.78,alloy);
+      const geo=G.build();geo.computeVertexNormals();
+      const m=new THREE.Mesh(geo,boatMat);
+      m.castShadow=m.receiveShadow=true;
+      return m;
+    },
+    tender(){
+      const g=boatGeo('row'),m=new THREE.Mesh(g,boatMat);
+      const crew=new Geo();
+      for(const shift of [-.86,.15]){
+        for(const child of rider.children){
+          child.updateMatrix();
+          const a=T(shift+.31,-.38,0,0,-Math.PI/2,0);
+          crew.add(child.geometry,a.multiply(child.matrix),child.material.color,0);
+        }
+      }
+      m.add(new THREE.Mesh(crew.build(),boatMat));
+      return m;
+    },
+
     update(t,cam){
       const dark=clamp(Math.max(U.uNight.value, (weather.gloom-.55)*1.6),0,1);
       MAT.lamp.emissiveIntensity=dark*2.4;
@@ -8054,6 +8127,7 @@ function drawMap(){
     let dx=x-px, dz=z-pz; const l=Math.hypot(dx,dz), m=(R-18)/zoom; if(l>m){ dx*=m/l; dz*=m/l; r*=.75; }
     c.fillStyle=col; c.strokeStyle='#04202a'; c.lineWidth=2/zoom; c.beginPath(); c.arc(px+dx,pz+dz,r/zoom,0,TAU); c.fill(); c.stroke();
   };
+  if(crossing.mode==="pilot")crossing.sea.marks(dot);
   if(expedition&&run.s.live)run.markers(dot);
   if(!(expedition||options.primeval))for(const h of villages.homes){ const s=Math.max(5.5,mapWide?3.2/zoom:0); c.fillStyle='#f6efe2'; c.fillRect(h.x-s/2,h.z-s/2,s,s); c.fillStyle='#c4503c'; c.fillRect(h.x-s/2,h.z-s/2,s,s*.45); }
   if(!(expedition||options.primeval)&&player.mode==='foot'&&!drone.on) dot(jet.x,jet.z,'#ff7452',9);
@@ -8345,7 +8419,8 @@ function step(dt){
   if(paused) dt=0;
   U.uTime.value+=dt;
   wxUpdate(dt);
-  if(game.started&&!wildlifeCinema.active){ readKeys(); if(expedition&&run.s.exhausted)input.run=false; if(drone.on) updateDrone(dt); else updatePlayer(dt); }
+  if(crossing.mode==='pilot'){readKeys();crossing.sea.tick(dt,U.uTime.value)}
+  else if(game.started&&!wildlifeCinema.active){ readKeys(); if(expedition&&run.s.exhausted)input.run=false; if(drone.on) updateDrone(dt); else updatePlayer(dt); }
   else if(!game.started)idleCamera(dt);
   wildlifeCinema.tick(dt,U.uTime.value);
   const t=U.uTime.value;
@@ -8423,7 +8498,10 @@ function loop(now){
   meter.step(raw);adjustResolution(raw,dt);
   audioFrame.coast=coastD(camera.position.x,camera.position.z);
   audioFrame.time=U.uTime.value;audioFrame.ski=player.mode==='ski';
-  audioFrame.speed=audioFrame.ski?jet.speed:0;audioFrame.under=player.under;
+  audioFrame.speed=audioFrame.ski?jet.speed:0;
+  if(crossing.mode==='pilot'&&crossing.sea.stage!=='arrive'){
+    audioFrame.ski=true;audioFrame.speed=crossing.sea.speed*.77;
+  }audioFrame.under=player.under;
   audioFrame.night=!!U.uNight.value;audio.update(dt,audioFrame);
   /* step the graphics down if the machine is struggling */
   if(!meter.active && autoQuality && !options.dynamic && game.started && raw<.5 && document.visibilityState==='visible'){
@@ -8442,7 +8520,7 @@ const crossing=(()=>{
  const acts=[
   [0,'Herd plains','Argentinosaurus','A herd has taken the pass. Get close enough to record the lead animal.','The herd is moving. What’s following it?',46],
   [1,'The pursuit','Tyrannosaurus rex','A hunter is closing in. Keep your distance and frame its head.','The pass is unsafe. Check the route by sea.',34],
-  [4,'Outer reef','Mosasaur','Watch the wake from shore. Catch the animal as it breaks the surface.','The reef has a hunter of its own.',95]
+  [4,'Outer reef','Mosasaur','Watch the wake from shore. Catch the animal as it breaks the surface.','The reef has a hunter of its own. Time to call the crew.',95]
  ];
  const card=$('assignment'),ring=$('focusRing'),action=$('shutter'),pics=[],aim=V3(),marker=V3();
  let index=0,mode='off',clock=0,ready=false,hold=0,requested=false,spent=0,prev=false,note='',delay=0,scan=0;
@@ -8458,6 +8536,187 @@ const crossing=(()=>{
   camera.position.copy(player.pos);camera.position.y+=1.72;camera.rotation.set(pitch,yaw,0);
   keys.clear();hurry=4;resetHistory();
  }
+ let sheet=null;
+ // A small operational area keeps the entire channel within the rescue boat's
+ // depth chart. Navigation is independent of the ground player's collision solver.
+ const sea=(()=>{
+  let boat,tender,beacons,route,gate=0,speed=0,yaw=0,elapsed=0,stage='',risk=false,attempts=0,closest=999,signal=0;
+  const pos=V3(),target=V3(),eye=V3(),saved=V3(),stern=V3();
+  const outer=[[128,196],[108,160],[128,130]],inner=[[149,193],[151,165],[132,133]];
+  function prepare(){
+    if(boat)return;
+    tender=villages.tender();tender.visible=false;scene.add(tender);boat=villages.launch();boat.visible=false;scene.add(boat);
+    beacons=new THREE.Group();scene.add(beacons);
+    const shape=new THREE.CylinderGeometry(.24,.46,1.3,12);
+    const cap=new THREE.SphereGeometry(.21,10,6);
+    const bright=new THREE.MeshBasicMaterial({color:0xfff2ac});
+    for(let i=0;i<6;i++){
+      const m=new THREE.Mesh(shape,new THREE.MeshStandardMaterial({color:i%2?0x28947e:0xe86028,roughness:.72}));
+      const lamp=new THREE.Mesh(cap,bright);lamp.position.y=.78;m.add(lamp);beacons.add(m);
+    }
+  }
+  function begin(direct){
+    prepare();risk=direct;route=risk?inner:outer;
+    saved.copy(player.pos);attempts=0;closest=999;
+    $('folio').hidden=true;paused=false;last=0;keys.clear();
+    mode='pilot';card.hidden=false;ring.hidden=true;document.body.classList.add('piloting');
+    boat.visible=tender.visible=beacons.visible=true;
+    for(let i=0;i<6;i++){
+      const point=route[i>>1];
+      beacons.children[i].position.set(point[0]+(i%2?7:-7),.25,point[1]);
+    }
+    reset();
+  }
+  function reset(){
+    manual.gas=manual.turn=0;
+    pos.set(150,0,226);speed=0;elapsed=0;gate=0;signal=0;
+    yaw=risk?0:.56;stage='reveal';hurry=4;keys.clear();resetHistory();
+    for(const m of beacons.children)m.visible=true;
+    label(risk?'Inside the reef':'The western channel','Bring the crew through three pairs of buoys. Keep clear of the animal.','Take the helm  ·  Enter');
+    $('chapter').textContent='The Crossing   /   Final passage';
+  }
+  function cue(){
+    if(audio.on&&audio.ctx)audio.tone(570,810,.22,.09,0);
+  }
+  function message(title,hint,actionText){
+    $('chapter').textContent=risk?'Reef shortcut':'Western channel';
+    $('shot').textContent=title;say(hint);action.textContent=actionText;
+  }
+  function helm(){
+    keys.clear();stage='drive';elapsed=0;hurry=2;resetHistory();
+    action.hidden=true;$('pilotControls').hidden=false;
+    message('Find the first pair','W to power ahead · A/D to steer · S to brake','');
+  }
+  function failure(reason){
+    stage='retry';speed=0;attempts++;keys.clear();action.hidden=false;$('pilotControls').hidden=true;
+    message('Crew recalled',reason+' Your photographs are safe.','Retry passage  ·  Enter');
+    if(audio.ctx&&audio.on)audio.tone(260,95,.42,.09,0);
+  }
+  function pressHelm(){
+    if(stage==='retry'){reset();helm()}
+    else if(stage==='reveal')helm();
+    else if(stage==='arrive')complete();
+  }
+  function leave(){
+    if(!stage)return;
+    stage='';manual.gas=manual.turn=0;boat.visible=tender.visible=beacons.visible=false;waterUniforms.uSkiV.value=0;
+    document.body.classList.remove('piloting');$('pilotControls').hidden=true;action.hidden=false;
+    keys.clear();player.pos.copy(saved);locate(10);player.yaw=Math.PI;player.pitch=-.05;
+    camera.rotation.set(player.pitch,player.yaw,0);camera.fov=68;camera.updateProjectionMatrix();
+  }
+  function complete(){
+    leave();card.hidden=true;mode='done';paused=true;keys.clear();
+    if(document.pointerLockElement)document.exitPointerLock();
+    $('folio').hidden=false;$('choices').hidden=true;$('saveSurvey').hidden=$('returnWild').hidden=false;
+    const text=(risk?'Inner reef':'Western channel')+'  /  Crew reached  ·  3 photographs  ·  '+Math.ceil(spent)+' s  ·  '+attempts+(attempts===1?' recall':' recalls');
+    $('surveyRecap').textContent=text;
+    $('folio').querySelector('small').textContent='Palm Cay   /   Expedition complete';
+    if(sheet){
+      const g=sheet.getContext('2d');g.fillStyle='#101e1b';g.fillRect(0,610,2040,130);
+      g.fillStyle='#efc47c';g.font='28px sans-serif';g.fillText(text,40,673);
+      $('saveSurvey').href=sheet.toDataURL('image/jpeg',.95);
+    }
+  }
+  function tick(dt,t){
+    if(!stage||paused||settingsOpen)return;
+    elapsed+=dt;spent+=dt;
+    const animal=leviathan.marine.position;
+    const danger=leviathan.body.visible&&animal.y> -2.8?Math.hypot(pos.x-animal.x,pos.z-animal.z):999;
+    const dir=clamp(input.mx+manual.turn,-1,1);
+    if(stage==='drive'){
+      const power=clamp(input.my+manual.gas,-1,1);
+      speed=clamp(speed+dt*(power>0?power*4.8:power<0?power*9.2:-.8-speed*.23),0,10.5);
+      yaw=clamp(yaw-dir*dt*(.84+.23*speed/10),-1.22,1.22);
+      const fx=-Math.sin(yaw),fz=-Math.cos(yaw);
+      pos.x+=fx*dt*speed;pos.z+=fz*dt*speed;
+      const [x,z]=route[gate],dx=x-pos.x,dz=z-pos.z,dist=Math.hypot(dx,dz);
+      const turn=angDiff(Math.atan2(-dx,-dz),yaw);
+      closest=Math.min(closest,danger);
+      if(danger<10.4)failure('The animal surfaced too close. Brake while its wake passes.');
+      else if(pos.x<86||pos.x>188)failure('The launch left the marked channel. Keep the next pair of lights ahead.');
+      else if(groundH(pos.x+fx*4,pos.z+fz*4)>-.93)failure('Shallow water. Follow the markers through the deep channel.');
+      else if(pos.z<z-1.8)failure('You passed outside the buoys. Aim between the two lights.');
+      else if(Math.abs(dx)<6.6&&Math.abs(dz)<1.7){
+        cue();beacons.children[gate*2].visible=beacons.children[gate*2+1].visible=false;
+        gate++;signal=0;
+        if(gate===3){
+          stage='arrive';elapsed=0;speed=Math.min(5,speed);keys.clear();action.hidden=false;$('pilotControls').hidden=true;resetHistory();
+          message('Rendezvous','We see your boat. Coming alongside with the samples.','See report  ·  Enter');
+        }
+      }else if((signal-=dt)<=0){
+        signal=.11;
+        const heading=Math.abs(turn)<.11?'Straight ahead':turn>0?'Steer left':'Steer right';
+        $('chapter').textContent='Passage   /   '+(gate+1)+' of 3   ·   '+Math.round(speed*3.6)+' km/h';
+        $('shot').textContent=heading+'   ·   '+Math.ceil(dist)+' m';
+        say(danger<25?'Mosasaur nearby · Brake or steer clear':IS_TOUCH?'Hold power and steer between the lights':'W power   ·   A / D steer   ·   S brake');
+      }
+    }
+    if(stage==='arrive'){speed*=Math.exp(-dt*2.7);pos.z-=speed*Math.cos(yaw)*dt;pos.x-=speed*Math.sin(yaw)*dt}
+    const fx=-Math.sin(yaw),fz=-Math.cos(yaw);
+    const bow=waterHeight(pos.x+fx*3.7,pos.z+fz*3.7),back=waterHeight(pos.x-fx*3.7,pos.z-fz*3.7);
+    pos.y=(bow+back)*.5;
+    const final=route[2],u=stage==='arrive'?smooth(0,5.85,elapsed):0;
+    const tx=lerp(final[0],pos.x-3.6*fz,u),tz=lerp(120,pos.z+3.6*fx,u);
+    tender.position.set(tx,waterHeight(tx,tz),tz);tender.rotation.set(.041*Math.cos(t*1.06),lerp(.12,Math.PI/2+yaw,u),.036*Math.sin(1.3*t),'YXZ');
+    waterUniforms.uSki.value.set(pos.x+fx*2,pos.z+fz*2,fx,fz);
+    waterUniforms.uSkiV.value=smooth(1,8,speed);
+    boat.position.copy(pos);boat.rotation.set(.029*Math.sin(t*1.4)-dir*speed*.009,Math.PI/2+yaw,Math.atan2(bow-back,7.4)+speed*.004,'YXZ');
+    for(let i=0;i<6;i++){
+      const m=beacons.children[i],p=m.position;
+      if(!m.visible)continue;
+      p.y=waterHeight(p.x,p.z)+.24;m.rotation.z=.09*Math.sin(t*1.8+i);
+      m.children[0].visible=(i>>1)===gate;
+    }
+    const sx=pos.x-4.8*fx,sz=pos.z-4.8*fz;
+    if(speed>.3){
+      const prop=clamp(speed*.17,0,1);
+      wake.stamp(stern.x,stern.z,sx,sz,1.45,prop);
+      if(speed>1.5)wake.stamp(sx-.88*fz,sz+.88*fx,sx+.88*fz,sz-.88*fx,1.42,prop*.92);
+      if(options.spray&&speed>2){
+        for(const side of [-1,1]){
+          const r=side*(.45+.64*Math.random()),sp=1+Math.random()*2;
+          spray.emit(sx+fz*r,back+.11,sz-fx*r,fz*r*1.42-fx*sp,.4+Math.random()*1.34,-fx*r*1.42-fz*sp,.078+Math.random()*.12,.56);
+        }
+      }
+      ripples.stamp(sx,sz,1.14,.006*speed);
+      if(options.spray&&speed>2)for(const side of [-1,1]){
+        const n=side*(.76+Math.random()*.37);
+        spray.emit(pos.x+fx*3+n*fz,pos.y+.15,pos.z+fz*3-n*fx,n*fz*2.4,.34+speed*Math.random()*.24,-n*fx*2.4,.04+Math.random()*.073,.49);
+      }
+    }
+    stern.set(sx,0,sz);
+    player.pos.copy(pos);player.yaw=yaw;player.under=false;
+    if(stage==='reveal'){
+      const u=smooth(0,4.5,elapsed);
+      eye.set(pos.x+13+4*u,4+5*u,pos.z-8+16*u);target.copy(pos);target.y+=1.3;
+      if(elapsed>=4.5)helm();
+    }else if(stage==='arrive'){
+      const u=smooth(0,6,elapsed);
+      eye.set(pos.x+15-3*u,5+2*u,pos.z+12-14*u);
+      target.set(pos.x+2*u,1.3,pos.z-2*u);
+      if(elapsed>6){complete();return}
+    }else{
+      eye.set(pos.x-fx*17,8.9+speed*.1,pos.z-fz*17);
+      target.set(pos.x+fx*7,.45,pos.z+fz*7);
+    }
+    camera.position.copy(eye);camera.lookAt(target);
+    if(camera.fov!==53){camera.fov=53;camera.updateProjectionMatrix()}
+  }
+  function marks(dot){
+    if(!stage)return;
+    for(let i=gate;i<3;i++)dot(route[i][0],route[i][1],i===gate?'#ffe295':'#fff',i===gate?9:5);
+    if(leviathan.body.visible){const a=leviathan.marine.position;dot(a.x,a.z,a.y> -2.8?'#ff754a':'#94bfcb',9)}
+  }
+  const manual={gas:0,turn:0};
+  for(const [id,key,value] of [['portKey','turn',-1],['starboardKey','turn',1],['aheadKey','gas',1],['asternKey','gas',-1]]){
+    const el=$(id);
+    el.onpointerdown=e=>{e.preventDefault();el.setPointerCapture(e.pointerId);manual[key]=value};
+    el.onlostpointercapture=()=>{if(manual[key]===value)manual[key]=0};
+  }
+  addEventListener('blur',()=>{manual.turn=manual.gas=0});
+  return {begin,tick,leave,pressHelm,marks,get gate(){return gate},get stage(){return stage},get position(){return pos},get yaw(){return yaw},get speed(){return speed},get route(){return route}};
+ })();
+
  function chapter(i){
   wildlifeCinema.end();camera.fov=68;camera.updateProjectionMatrix();index=i;clock=hold=scan=0;ready=requested=false;mode='intro';
   if(i===2)locate(10);else if(i===0||Math.hypot(player.pos.x-172,player.pos.z+650)>82)locate(3);
@@ -8465,7 +8724,7 @@ const crossing=(()=>{
   label(acts[i][2],acts[i][3],'Skip film  ·  Enter');
  }
  function begin(){
-  if(!game.started){selectedLanding=3;start();toast('The survey crew needs a safe way across the island.',3)}
+  if(!game.started){selectedLanding=3;start();toast('The crew is stranded. Scout a safe route to their boat.',3)}
   if(drone.on)toggleDrone();
   prev=options.dinosaurs;options.dinosaurs=true;nature.configure();
   document.body.classList.add('survey');$('briefing').hidden=true;
@@ -8476,19 +8735,20 @@ const crossing=(()=>{
   ring.hidden=false;ring.classList.remove('locked');label(acts[index][2],'Find the animal in your view.','Photograph  ·  R');
  }
  function exit(){
-  wildlifeCinema.end();camera.fov=68;camera.updateProjectionMatrix();mode='off';keys.clear();paused=false;last=0;
+  sea.leave();wildlifeCinema.end();camera.fov=68;camera.updateProjectionMatrix();mode='off';keys.clear();paused=false;last=0;
   options.dinosaurs=prev;nature.configure();document.body.classList.remove('survey');
   $('folio').hidden=card.hidden=ring.hidden=true;
   $('briefing').hidden=false;showGame()
  }
  function press(){
    if(settingsOpen||paused)return;
+  if(mode==='pilot'){sea.pressHelm();return}
    if(mode==='intro'){resume();return}
    if(mode==='saved'){if(index===2)finish();else chapter(index+1);return}
    if(mode==='frame')requested=true;
  }
  function frame(dt){
-  if(mode==='off'||mode==='done'||paused||settingsOpen)return;
+  if(mode==='off'||mode==='done'||mode==='pilot'||paused||settingsOpen)return;
   clock+=dt;spent+=dt;
   const [kind,place,name,story,after,maxD]=acts[index];
   if(!options.dinosaurs){options.dinosaurs=true;nature.configure()}
@@ -8544,7 +8804,7 @@ const crossing=(()=>{
  function finish(){
   wildlifeCinema.end();mode='done';paused=true;keys.clear();if(document.pointerLockElement)document.exitPointerLock();
   card.hidden=ring.hidden=true;$('prints').replaceChildren();
-  const report=document.createElement('canvas');report.width=2040;report.height=740;
+  const report=sheet=document.createElement('canvas');report.width=2040;report.height=740;
   const g=report.getContext('2d');g.fillStyle='#101e1b';g.fillRect(0,0,2040,740);
   g.fillStyle='#efc47c';g.font='22px sans-serif';g.fillText('PALM CAY     /     WILDLIFE SURVEY',40,64);
   g.fillStyle='#fff7dc';g.font='58px Georgia';g.fillText('The Crossing',38,137);
@@ -8558,15 +8818,11 @@ const crossing=(()=>{
   g.font='25px sans-serif';g.fillText(reportText,40,672);
   $('saveSurvey').href=report.toDataURL('image/jpeg',.95);
   $('choices').hidden=false;$('returnWild').hidden=$('saveSurvey').hidden=true;
-  $('bySea').onclick=()=>{$('surveyRecap').textContent='The boat would pass right through the feeding grounds. Check your third photograph and try another plan.'};
-  $('byLand').onclick=()=>{$('surveyRecap').textContent='The herd is being stalked. Crossing the pass would put the crew between the animals. Choose again.'};
-  $('byWait').onclick=()=>{
-    $('choices').hidden=true;$('returnWild').hidden=$('saveSurvey').hidden=false;
-    $('surveyRecap').textContent=reportText+'  ·  3 photographs in '+Math.ceil(spent)+' s';
-    $('folio').querySelector('small').textContent='Palm Cay   /   Wildlife survey complete';
-  };
+  $('bySea').onclick=()=>sea.begin(true);
+  $('byLand').onclick=()=>{$('surveyRecap').textContent='The hunter has cut off the pass. The boat can still approach from the west or attempt a shorter run through the feeding grounds.'};
+  $('byWait').onclick=()=>sea.begin(false);
   $('folio').querySelector('small').textContent='Palm Cay   /   Final transmission';
-  $('surveyRecap').textContent='The field crew is waiting for your call. Which route is safe right now?';
+  $('surveyRecap').textContent='The survey crew is stranded. Choose a route, then pilot the launch to their dinghy. Watch for the red mark on your chart.';
   $('folio').hidden=false;
  }
  $('briefing').onclick=begin;action.onclick=press;$('returnWild').onclick=$('leaveField').onclick=exit;
@@ -8579,7 +8835,7 @@ const crossing=(()=>{
   }
  },true);
  canvas.addEventListener('pointerdown',e=>{if(mode==='frame'&&e.pointerType==='mouse'&&document.pointerLockElement===canvas&&e.button===0)press()},true);
- return {frame,expose,get mode(){return mode},get index(){return index},get ready(){return ready},get aim(){return aim},get count(){return pics.length}};
+ return {frame,expose,sea,get mode(){return mode},get index(){return index},get ready(){return ready},get aim(){return aim},get count(){return pics.length}};
 })();
 
 function showGame(){
