@@ -7437,13 +7437,16 @@ const nature=(()=>{
      const z=((j+.5)/6-10-v)/R;
      for(let i=0;i<sw;i++){
        const x=((i+.5)/8-5-offset)/R,ax=Math.abs(x),d=Math.hypot(x,z);
-       const rise=Math.exp(-((d-1.03)**2)*10)*(1-smooth(-.72,.38,z));
-       const sides=Math.exp(-((ax-1.04)**2)*5-z*z*.43);
-       const lee=smooth(-.25,1.4,z)*(1-smooth(1.2,8.5,z));
-       const trail=lee*Math.exp(-((ax-.8-z*.17)**2)*3.6);
-       const eddy=lee*Math.exp(-x*x*.65);
+       // Cross-channel component of flow around a cylinder. Split on
+       // approach, accelerate along the shoulders, close in the lee.
+       const r2=Math.max(1,x*x+z*z);
+       const push=clamp(-2.35*x*z/(r2*r2),-1,1)*(1-smooth(2,3.6,d));
+       const rise=Math.exp(-((d-1.07)**2)*13)*(1-smooth(-.84,.14,z));
+       const sides=Math.exp(-((ax-1.12)**2)*9-z*z*.84);
+       const lee=smooth(.03,1.38,z)*(1-smooth(1.05,5.4,z));
+       const trail=lee*Math.exp(-((ax-1.05+.17*z-.16*Math.sin(z*1.7+v))**2)*7.3);
+       const eddy=lee*Math.exp(-x*x*1.6);
        const k=(j*sw+i)*4;
-       const push=Math.sign(x)*(sides*.96+rise*.42-.53*eddy);
        if(Math.abs(push)*126>Math.abs(flowMap[k]-128))flowMap[k]=128+clamp(push,-1,1)*126;
        flowMap[k+1]=Math.max(flowMap[k+1],255*rise);
        flowMap[k+2]=Math.max(flowMap[k+2],255*Math.min(1,trail+.58*sides));
@@ -7453,25 +7456,37 @@ const nature=(()=>{
  }
  // Reuse the near-shore simulation instead of allocating a second pair of targets.
  const fordUniforms={surfaceWave:waterUniforms.uRipple,waveOrigin:waterUniforms.uRipCenter,waveRes:waterUniforms.uRipRes};
- // Bake rounded gravel relief and variation once. Both scales sample
- // the same periodic tile, anchored to the refracted bed rather than the water.
+ // Sediment with loose clasts, fine sand and gravel bars. The three
+ // channels encode relief, mineral warmth and exposed stone coverage.
  function gravelField(){
-   const n=256,grid=18,data=new Uint8Array(n*n*4),rand=rng(329);
-   const sites=Array.from({length:grid*grid},()=>[rand(),rand(),rand(),rand()]);
-   for(let j=0,k=0;j<n;j++)for(let i=0;i<n;i++,k+=4){
-     const x=i*grid/n,z=j*grid/n;
-     let a=10,b=10,dx=0,dz=0,site;
-     for(let v=Math.floor(z)-1;v<=Math.floor(z)+1;v++)for(let u=Math.floor(x)-1;u<=Math.floor(x)+1;u++){
-       const pos=sites[(v+grid)%grid*grid+(u+grid)%grid],rx=x-u-pos[0],rz=z-v-pos[1];
-       const d=rx*rx+rz*rz;
-       if(d<a){b=a;a=d;site=pos;dx=rx;dz=rz}else if(d<b)b=d;
-     }
-     const edge=Math.sqrt(b)-Math.sqrt(a);
-     const shape=smooth(.01,.24,edge)*(.58+.42*(1-smooth(.04,.58,a)));
-     data[k]=255*clamp((.21+shape*(.32+.44*site[2]))*(1-.29*dx+.23*dz)+rand()*.07,0,1);
-     data[k+1]=255*site[3];
-     data[k+2]=255*shape;data[k+3]=255;
+   const n=512,data=new Uint8Array(n*n*4),rand=rng(329);
+   for(let k=0;k<data.length;k+=4){
+     data[k]=104+rand()*42;data[k+1]=114+rand()*35;data[k+3]=255;
    }
+   function pebble(cx,cy,a){
+     const b=a*(.38+.56*rand()),rot=rand()*3.14,cs=Math.cos(rot),sn=Math.sin(rot);
+     const shade=rand()*121+74,warm=rand()*213+19,skew=rand()*.44-.22;
+     const lim=Math.ceil(a*1.4);
+     for(let y=-lim;y<=lim;y++)for(let x=-lim;x<=lim;x++){
+       const u=(x*cs+y*sn)/a,v=(y*cs-x*sn)/b;
+       const d=u*u+v*v*(1+skew*u)+.12*u*v;
+       if(d>1.52)continue;
+       const k=(((cy+y)&511)*n+((cx+x)&511))*4;
+       if(d>1){data[k]*=.77+.22*(d-1)*2;continue}
+       const h=Math.sqrt(1-d);
+       data[k]=clamp(shade*(.56+.54*h+.19*u-.18*v)+rand()*13,0,255);
+       data[k+1]=warm;data[k+2]=Math.round(h*255);
+     }
+   }
+   for(let i=0;i<3850;i++)pebble(rand()*n|0,rand()*n|0,.8+rand()**4*2.1);
+   for(let i=0;i<91;i++){
+     const x=n*rand(),y=n*rand(),r=9+rand()*38;
+     for(let j=0;j<29;j++){
+       const t=rand()*6.283,d=rand()*r;
+       pebble(Math.round(x+.67*Math.cos(t)*d),Math.round(y+Math.sin(t)*d),1.45+rand()**3*7.8);
+     }
+   }
+   for(let i=0;i<68;i++)pebble(rand()*n|0,rand()*n|0,3+rand()**2*13);
    const tex=new THREE.DataTexture(data,n,n,THREE.RGBAFormat);
    tex.wrapS=tex.wrapT=THREE.RepeatWrapping;tex.generateMipmaps=true;
    tex.minFilter=THREE.LinearMipmapLinearFilter;tex.magFilter=THREE.LinearFilter;tex.needsUpdate=true;return tex;
@@ -7487,7 +7502,7 @@ const nature=(()=>{
      float f=1.-smoothstep(.39,.49,max(abs(w.x-.5),abs(w.y-.5)));
      if(f>.0)P.y+=f*textureLod(surfaceWave,w,0.).r*.63;
      vec4 rock=textureLod(obstacles,vec2(.5+flow.x*.1,(flow.y+10.)*6./4096.),0.);
-     P.y+=.069*rock.g-.027*rock.a+.031*rock.b*sin(15.*flow.y-uTime*10.);
+     P.y+=.052*rock.g-.018*rock.a+.017*rock.b*sin(11.*flow.y-uTime*8.+rock.r*3.);
      float chute=smoothstep(.04,.23,abs(N.z));
      P.y+=(.017+.028*chute)*(textureLod(uNoise,vec2(uv.x*.27,uv.y*.16-uTime*.135),0.).b-.5);
      gl_Position=projectionMatrix*viewMatrix*vec4(P,1.);
@@ -7502,24 +7517,37 @@ const nature=(()=>{
    uniform float uNight,uTime;uniform vec3 uSunDir,uSunCol;uniform sampler2D uNoise;
    void main(){
      vec3 eye=cameraPosition-P; float dist=length(eye);eye/=dist;
+     vec2 tc=gl_FragCoord.xy/screen;
+     float z=1./gl_FragCoord.w;
+     float depth=max(0.,sceneDepth(tc)-z);
+     if(depth<.0001||dist>=216.)discard;
      float riffle=smoothstep(.048,.27,abs(N.z));
      vec4 rock=texture2D(obstacles,vec2(.5+flow.x*.1,(flow.y+10.)*6./4096.));
      float split=(rock.r-.502)*2.;
      vec2 along=normalize(vec2(slopeX,1.));
      vec2 across=vec2(along.y,-along.x);
-     float whirl=sin(9.*flow.y+5.*flow.x-uTime*6.5+2.*sin(2.3*flow.x+3.1*flow.y-uTime*2.7));
-     vec2 q=flow*vec2(.38,.26);q.y-=uTime*.21;
-     q.x-=split*.106+rock.a*.065*whirl;
-     q.y+=.09*rock.g+.046*rock.b*whirl;
-     vec3 swell=texture2D(uNoise,q*.35).bag-.5;
-     vec3 r=texture2D(uNoise,q*2.2+swell.rg*.14+vec2(.03,-.11)*uTime).abg-.5;
-     vec3 n=normalize(vec3(0.,1.,abs(N.z)*.74)+vec3(r.x+swell.x,0.,r.y+swell.y)*(.119+.165*riffle));
+     // Drift two overlapping patches through the local velocity field.
+     // Each patch resets only when its contribution has fallen to zero.
+     float mid=1.-smoothstep(.35,1.96,abs(flow.x));
+     float speed=(.43+.35*mid+.42*riffle)*(1.-.61*rock.g+.42*rock.b-.83*rock.a);
+     vec2 current=vec2(.69*split,speed);
+     float cycle=uTime*.76;
+     vec2 age=fract(vec2(cycle,cycle+.5))-.5;
+     float fade=abs(age.x)*2.;
+     vec2 drift=flow-vec2(0.,.56*uTime);
+     vec2 relative=(current-vec2(0.,.56))/.76;
+     vec2 q=(drift-relative*age.x)*vec2(.64,.42);
+     vec2 q2=(drift-relative*age.y)*vec2(.64,.42)+vec2(.38,.17);
+     vec3 swell=texture2D(uNoise,drift*vec2(.14,.083)).bag-.5;
+     vec4 patchNoise=mix(texture2D(uNoise,q+swell.rg*.19),texture2D(uNoise,q2+swell.rg*.19),fade);
+     vec3 r=patchNoise.abg-.5;
+     vec3 n=normalize(vec3(0.,1.,abs(N.z)*.59)+vec3(r.x+swell.x,0.,r.y+swell.y)*(.095+.13*riffle));
      vec2 w=(P.xz-waveOrigin)/24.+.5;
      float f=1.-smoothstep(.36,.485,max(abs(w.x-.5),abs(w.y-.5)));
      float churn=0.;
      vec3 pressure=vec3(0.);
      if(f>.001){
-       pressure=contactAt(P.xz,uTime,along*(.39+.26*riffle));
+       pressure=contactAt(P.xz,uTime,along*speed+across*current.x);
        vec2 e=vec2(1./waveRes,0.);
        vec2 slope=vec2(texture2D(surfaceWave,w+e).r-texture2D(surfaceWave,w-e).r,
          texture2D(surfaceWave,w+e.yx).r-texture2D(surfaceWave,w-e.yx).r)*(waveRes/48.);
@@ -7529,19 +7557,13 @@ const nature=(()=>{
 
      }
      // The narrowest runs fold into faster ripples at the lip of a pool.
-     float advect=flow.y-uTime*.92;
-     float fan=sin(19.*advect+2.7*flow.x+4.7*swell.x+split*2.2);
-     float capillary=sin(38.*advect-13.*flow.x+6.*swell.y+4.*r.z);
      float band=1.-smoothstep(6.,26.,dist);
-     float crinkle=sin(26.*flow.y+9.*abs(flow.x)+4.*split-11.*uTime+4.*swell.y);
-     n.xz+=along*((.021+.065*riffle)*fan+.017*capillary*band);
-     n.xz+=across*(.11*split+.13*rock.a*whirl+rock.b*.089*crinkle);
-     n.xz+=along*(.14*rock.g+.092*rock.b*fan+.05*rock.a*capillary);
-     n.xz+=r.xy*(rock.b+rock.a)*.23;
-     // A fixed standing wave over the submerged lip with travelling ripples behind it.
-     float tongue=rock.g+.74*rock.b+.37*rock.a;
-     float folding=sin(17.*flow.y+split*5.8+2.9*swell.z+1.8*whirl);
-     n.xz+=along*(.134*tongue*folding)+across*(.054*rock.b*fan);
+     float fan=sin(15.*drift.y+2.7*flow.x+5.*swell.x+split*1.8+3.*r.y);
+     float capillary=sin(32.*drift.y-11.*flow.x+7.*swell.y+6.*r.z);
+     float fold=sin(12.*flow.y+split*3.+3.8*r.z+2.7*swell.x);
+     n.xz+=along*((.013+.053*riffle)*fan+.011*capillary*band+.128*rock.g+.086*rock.b*fold);
+     n.xz+=across*(.086*split+.22*rock.a*r.x+.078*rock.b*fan);
+     n.xz+=r.xy*(rock.b+.42*rock.a)*.22;
      n=normalize(n);
      float grazing=pow(1.-clamp(dot(eye,n),0.,1.),3.2);
      vec3 reflected=reflect(-eye,n);
@@ -7549,23 +7571,13 @@ const nature=(()=>{
      float gap=smoothstep(.46,.76,canopy+.13*swell.x);
      float light=(1.-.93*uNight)*(.54+.46*smoothstep(-.04,.38,uSunDir.y));
      float shine=pow(max(dot(reflect(-eye,n),uSunDir),0.),175.);
-     float chop=texture2D(uNoise,q*vec2(.77,3.2)+swell.xy*.16).a-.5;
-     float white=.21*churn+.27*riffle*smoothstep(.09,.51,r.x*.69+swell.y*.44+chop*.91);
-     vec2 spume=flow*vec2(.61,.48)+swell.xy*.10;
-     spume.y-=uTime*.52;
-     spume.x-=.079*split+.036*whirl*rock.a;
-     vec2 fizz=texture2D(uNoise,spume).ga;
-     float wash=smoothstep(.49,.8,.5*fizz.x+.5*fizz.y+.2*chop+.11*whirl);
-     float surge=smoothstep(.46,.89,fan*.38+crinkle*.22+fizz.x*.53);
-     float lather=rock.g*(.095+.34*wash)+rock.b*(.12*surge+.29*wash)+rock.a*.095*wash;
-     float thread=smoothstep(.51,.84,fizz.y+.24*chop+.14*r.z);
-     float froth=smoothstep(.21,.78,tongue)*(.12+.58*thread)*smoothstep(-.62,.75,folding+chop);
-     white=min(.79,white*.46+lather*.85+froth);
+     vec2 bubble=patchNoise.rg;
+     float streak=smoothstep(.49,.76,bubble.x*.51+bubble.y*.49+.18*r.y+.19*swell.x);
+     float crest=smoothstep(.14,.96,fold+.41*r.x);
+     float white=.14*churn+(.095*riffle+.145*rock.g+.285*rock.b+.028*rock.a)*streak;
+     white+=crest*(.13*rock.g+.044*rock.b)*smoothstep(.2,.65,bubble.y);
      // Read the actual bed through a shallow refracting surface. Reject displaced
      // samples in front of the water so foreground stones never smear into it.
-     vec2 tc=gl_FragCoord.xy/screen;
-     float z=1./gl_FragCoord.w;
-     float depth=max(0.,sceneDepth(tc)-z);
      vec2 distortion=(mat3(viewMatrix)*vec3(-n.x,0.,-n.z)).xy*vec2(screen.y/screen.x,1.);
      vec2 through=tc+distortion*min(.098,.49*min(.72,depth)/max(1.,z));
      if(sceneDepth(through)<z)through=tc;
@@ -7576,38 +7588,42 @@ const nature=(()=>{
      vec3 ray=refract(-eye,n,.751);
      vec2 bed=P.xz+ray.xz*column/max(.27,-ray.y);
      float fine=(1.-smoothstep(8.,33.,dist))*smoothstep(.01,.095,depth);
-     vec3 grain=texture2D(gritMap,bed*vec2(.78,.62)).rgb;
-     vec3 sand=texture2D(gritMap,mat2(1.74,-1.36,1.36,1.74)*bed).rgb;
+     vec3 deposits=texture2D(uNoise,bed*vec2(.17,.103)).bag;
+     vec2 anchor=bed+.13*(deposits.rg-.5);
+     vec3 grain=texture2D(gritMap,anchor*.254).rgb;
+     vec3 sand=texture2D(gritMap,mat2(.39,-.35,.35,.39)*anchor).rgb;
      float luminous=dot(bedLight,vec3(.25,.66,.09));
-     vec3 quartz=mix(vec3(.78,.87,.85),vec3(1.21,.97,.68),grain.g);
-     float striae=sin(18.*bed.x+9.*bed.y+6.*swell.x+sin(8.*advect)*1.5);
-     float caustic=smoothstep(.77,.99,striae)*smoothstep(.37,.89,grain.b+.2*swell.z);
-     vec3 wetBed=quartz*(.28+grain.r*.95+sand.r*.45)*(1.09*luminous+.016*light);
-     bedLight=mix(bedLight,wetBed,fine*.72)*(1.+.44*caustic*fine);
-     vec3 absorb=exp(-min(2.6,depth)*vec3(.87,.38,.42));
-     vec3 clear=bedLight*absorb+vec3(.012,.036,.027)*light*(1.-absorb);
+     float bar=smoothstep(.31,.69,deposits.x+.29*(deposits.z-.5));
+     vec3 clast=mix(sand,grain,.11+.84*bar);
+     vec3 quartz=mix(vec3(.71,.82,.78),vec3(1.24,1.,.66),clast.g);
+     vec3 sediment=mix(vec3(.73,.63,.45),vec3(1.17,.98,.71),deposits.y);
+     float glimmer=smoothstep(.21,.4,r.x+.56*swell.y)*smoothstep(.31,.75,deposits.g);
+     vec3 wetBed=mix(sediment,quartz,.29+.7*clast.b)*(.22+clast.r*1.54)*(1.08*luminous+.019*light);
+     bedLight=mix(bedLight,wetBed,fine*.86)*(1.+.34*glimmer*fine);
+     vec3 absorb=exp(-min(2.6,depth)*vec3(.62,.39,.48));
+     vec3 clear=bedLight*absorb+vec3(.013,.027,.018)*light*(1.-absorb);
      float overhead=smoothstep(.03,.87,reflected.y);
      vec3 skyLight=textureLod(riverSky,normalize(vec3(reflected.x,abs(reflected.y)+.02,reflected.z)),1.7).rgb;
      vec3 sky=mix(light*vec3(.015,.031,.013),skyLight,(.12+.7*overhead)*(.22+.78*gap));
      vec3 refl=sky;
-     if(detailed>.5 && dist<35. && reflected.y>.01){
+     if(detailed>.5 && dist<35. && reflected.y>.01 && grazing>.002){
        vec4 origin=projectScene*vec4(P,1.);
        vec4 delta=projectScene*vec4(reflected,0.);
-       for(int j=1;j<=9;j++){
-         float stepT=float(j);
+       for(int j=1;j<=6;j++){
+         float stepT=float(j)*1.5-.39;
          vec4 p=origin+delta*(.079*stepT+.077*stepT*stepT);
          vec2 uv=p.xy/max(.01,p.w)*.5+.5;
          float border=max(abs(uv.x-.5),abs(uv.y-.5));
          if(border>.496||p.w<.3)break;
          float dz=p.w-sceneDepth(uv);
          if(dz>.0&&dz<.12+.21*stepT){
-           float valid=(1.-smoothstep(.39,.493,border))*(1.-smoothstep(20.,35.,dist));
+           float valid=smoothstep(.002,.023,grazing)*(1.-smoothstep(.39,.493,border))*(1.-smoothstep(20.,35.,dist));
            refl=mix(refl,textureLod(back,uv,0.).rgb,.88*valid);
            break;
          }
        }
      }
-     float fresnel=clamp(.043+.89*grazing+.055*churn+.032*tongue,0.,.95);
+     float fresnel=clamp(.035+.86*grazing+.048*churn+.021*rock.b,0.,.95);
      float bubbles=(.41*pressure.z+.13*churn)*smoothstep(.43,.79,r.x+.52);
      float glint=pow(max(dot(reflected,uSunDir),0.),630.);
      vec3 color=mix(clear,refl,fresnel)+uSunCol*(.27*shine+1.22*glint)*light+light*vec3(.91,.96,1.)*bubbles;
@@ -7665,7 +7681,7 @@ const nature=(()=>{
      const above=mid+.72*tall-water;
      if(above>-.035&&mid-.8*tall<water&&Math.abs(dx)<runWidth(v)+.42&&w>.14){
        const width=w*Math.sqrt(Math.max(.09,1-((mid-water)/(.82*tall))**2));
-       obstacle(v,dx,Math.max(.14,width*.93));
+       obstacle(v,dx,Math.max(.145,width*.97));
      }
    }
    for(const [v,side,size] of bars){

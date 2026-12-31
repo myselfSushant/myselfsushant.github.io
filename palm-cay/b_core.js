@@ -299,7 +299,10 @@ function runLevel(v){
 function runMargin(x,z){
   if(x<390||x>721||z< -811||z> -149||Math.abs(x-385-(z+800)*.49)>74)return 100;
   const v=z+800;
-  return Math.max(-7-v,v-649,Math.abs(x-420-riverCentre(v))-runWidth(v));
+  const dx=x-420-riverCentre(v),margin=Math.abs(dx)-runWidth(v);
+  if(margin>4)return margin;
+  const bank=Math.sign(dx)*(.25*Math.sin(v*.078)+.19*Math.sin(v*.142-.8));
+  return Math.max(-7-v,v-649,margin-bank+.31*Math.sin(v*.73+x*.59)+.24*Math.cos(v*.38-x*1.52));
 }
 function pineTrail(z){const v=z+1350;return 2080+23*Math.sin(v*.032)+v*.23}
 function talonTrail(z){return 1456+17*Math.sin(z*.043)+.16*(z-1300)}
@@ -338,16 +341,19 @@ function heightRaw(x,z,d,isle){
     if(x>310&&x<820&&v>-111&&v<663&&Math.abs(x-385-v*.49)<160){
       const dx=x-420-riverCentre(v),w=runWidth(v);
       const n=fbm(x*.42,z*.42,2)-.5, bank=fbm(x*.097,z*.106,3)-.5;
-      const edge=Math.max(Math.abs(dx)-w+n*.53,-7-v,v-659);
+      // Erode one side of each bend and leave a shallow shelf on the inside.
+      const side=Math.sign(dx),curve=Math.sin(.078*v)*.56+Math.sin(.142*v-.8)*.44;
+      const cut=side*curve;
+      const edge=Math.max(Math.abs(dx)-w+clamp(n*1.14+bank*.42-.42*cut,-.55,.54),-7-v,v-659);
       const trunk=Math.hypot(x-422-valleyX(v),Math.max(0,-v-5,v-652));
       const terrace=lerp(Math.max(0,edge),trunk,smooth(3,29,trunk));
       const rise=(.13-.087*smooth(465,642,v))*terrace+.32*Math.max(-v-6,0)*(1-smooth(0,30,-v));
-      const pool=.31+.16*smooth(1.4,2.4,w);
-      const floor=runLevel(v)-pool+(pool+.17)*smooth(-.89,.71,edge)+rise+n*.13+
+      const pool=.255+.145*smooth(1.4,2.4,w)+.095*cut+.14*bank+.044*Math.sin(v*.81);
+      const floor=runLevel(v)-pool+(pool+.17)*smooth(-1.12+.36*cut,.64-.21*cut,edge)+rise+n*.19+
         bank*1.08*smooth(.2,5,edge)+5.2*(fbm(x*.035,z*.035,3)-.5)*smooth(3,22,terrace);
       // Leave clearance across the diagonal of each 1 m terrain cell at a riffle.
-      const clearance=(1-smooth(1.06,1.67,Math.abs(dx)))*smooth(-7,-5,v)*(1-smooth(645,651,v));
-      const scour=lerp(floor,Math.min(floor,runLevel(v)-.24),clearance);
+      const clearance=(1-smooth(.52,1.19,Math.abs(dx-.26*curve)))*smooth(-7,-5,v)*(1-smooth(645,651,v));
+      const scour=lerp(floor,Math.min(floor,runLevel(v)-.18+.075*n-.042*curve),clearance);
       const blend=1-smooth(8,91-53*smooth(350,623,v),terrace);
       const beach=smooth(585,635,v);
       h=lerp(h,lerp(scour,Math.min(h,scour),beach),blend*(1-smooth(648,662,v)));
