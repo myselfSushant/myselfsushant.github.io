@@ -8467,8 +8467,9 @@ const landings=[
   [-16.20,-22,-1.40,-.13],
   [172,-626,0,.005],[424.8,-789,.24,-.43],[-2080,-779,0,-.07],[2080,-1350,.6,.15],[1510,1297,-.39,-.26],[pineTrail(-1110),-1110,.46,.1],[talonTrail(1320),1320,.67,.08],[150,106,Math.PI,-.05],[10,-13,0,.11],[679,-162,-2.55,-.14],[425.9,-790,.42,-.45]
 ];
-let selectedLanding=4;
-$('landings').selectedIndex=4;
+const streamEntry=new Map([['#spring',4],['#stones',13],['#outlet',12]]).get(location.hash);
+let selectedLanding=streamEntry??4;
+$('landings').selectedIndex=selectedLanding;
 $('landings').addEventListener('change',()=>{
   if(game.started)return;
   selectedLanding=$('landings').selectedIndex;hurry=4;jungleAir.last=0;
@@ -8850,13 +8851,18 @@ const crossing=(()=>{
  return {frame,expose,sea,get mode(){return mode},get index(){return index},get ready(){return ready},get aim(){return aim},get count(){return pics.length}};
 })();
 
-function showGame(){
+function showGame(automatic=false){
   $('start').hidden=true; $('hud').hidden=false;
   if(IS_TOUCH){ $('touch').hidden=false; document.body.classList.add('touch'); }
+  if(automatic){
+    soundLabel();
+    canvas.addEventListener('pointerdown',()=>{audio.init();fieldVoice.init();soundLabel()},{once:true});
+    return;
+  }
   audio.init(); fieldVoice.init(); soundLabel();
   canvas.focus(); if(!IS_TOUCH) lockMouse();
 }
-function start(){
+function start(automatic=false){
   if(begun){ paused=false;last=0;showGame();return; }
   begun=true; game.started=true;
   const [x,z,yaw,pitch]=landings[selectedLanding];
@@ -8864,7 +8870,7 @@ function start(){
   player.yaw=yaw; player.pitch=pitch; hurry=3;
   $('briefing').hidden=true;$('landings').hidden=true; $('openOptions').hidden=true;$('modeBar').hidden=true;
   if(expedition){run.begin();$('bHelp').textContent='Pause';showGame();return}
-  showGame(); toast('X  ·  Wildlife camera',3.5);
+  showGame(automatic===true); toast(automatic===true?(IS_TOUCH?'Drag to look around':'Click to look around'):'X  ·  Wildlife camera',3.5);
 }
 $('play').addEventListener('click',start);
 $('bTime').addEventListener('click',()=>{ cycleTime(); canvas.focus(); });
@@ -8939,6 +8945,7 @@ if(TEST){
   requestAnimationFrame(loop);
 }
 $('play').textContent=expedition?'Begin survival':'Explore island'; $('play').disabled=false;$('briefing').disabled=false;
+if(streamEntry!==undefined&&!TEST&&!expedition)start(true);
 }
 for(const kind of ['grass']){ const v=parseFloat(store.get(kind)); setAmount(kind, TEST&&TEST[kind]!==undefined ? TEST[kind] : (Number.isFinite(v)?v:.75)); }
 forest.setDensity(TEST&&TEST.trees!==undefined ? TEST.trees : .7);
