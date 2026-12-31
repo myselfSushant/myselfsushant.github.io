@@ -6852,9 +6852,13 @@ const nature=(()=>{
  // Independent skeletons share the original geometry, maps and materials.
  let rigs;
  const ready=Promise.all(rigSources.map(async (encoded,type)=>{
-   const request=await fetch(encoded.endsWith('.glb')?encoded:'data:model/gltf-binary;base64,'+encoded);
-   if(!request.ok)throw Error('Animal download failed '+request.status);
-   const bytes=await request.arrayBuffer();
+   const bytes=await loadIslandFile(encoded,async uri=>{
+     const request=await fetch(uri);
+     if(!request.ok)throw Error('Animal download failed '+request.status);
+     const raw=await request.arrayBuffer();
+     if(raw.byteLength<12||new DataView(raw).getUint32(8,true)!==raw.byteLength)throw Error('Incomplete animal model');
+     return raw;
+   });
    const gltf=await new RigLib.GLTFLoader().setKTX2Loader(gpuTextures).setMeshoptDecoder(IslandCodec.MeshoptDecoder).parseAsync(bytes,'');
    gltf.scene.traverse(o=>{
      if(!o.isMesh)return;

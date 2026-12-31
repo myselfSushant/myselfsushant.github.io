@@ -933,4 +933,18 @@ var IslandCodec = (() => {
   return __toCommonJS(stdin_exports);
 })();
 
+// A dropped connection during the binary downloads should not invalidate
+// the entire island. Bound retries and bypass partially cached responses.
+async function loadIslandFile(uri,read){
+ for(let attempt=0;;attempt++){
+   try{return await read(attempt?uri+'?retry='+attempt:uri)}
+   catch(error){
+     if(attempt>=2||uri.startsWith('data:'))throw Error(uri.slice(0,48)+' failed: '+error.message);
+     await new Promise(resolve=>setTimeout(resolve,450*(attempt+1)));
+   }
+ }
+}
 const gpuTextures=new IslandCodec.KTX2Loader().detectSupport(renderer).setWorkerLimit(IS_TOUCH?2:3);
+
+const loadOneKTX=gpuTextures.loadAsync.bind(gpuTextures);
+gpuTextures.loadAsync=uri=>loadIslandFile(uri,src=>loadOneKTX(src));
