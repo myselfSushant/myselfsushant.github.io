@@ -8795,7 +8795,31 @@ const crossing=(()=>{
   return {begin,tick,leave,pressHelm,marks,get gate(){return gate},get stage(){return stage},get position(){return pos},get yaw(){return yaw},get speed(){return speed},get route(){return route}};
  })();
 
+ const optics=[1,1.6,2.5,4];
+ let glass=1,range=0;
+ const lensButton=document.createElement('button'),retake=document.createElement('button'),proof=document.createElement('div');
+ lensButton.id='lensPower';retake.id='reshoot';proof.id='fieldProof';
+ retake.textContent='Retake  ·  T';
+ for(const b of [lensButton,retake]){b.hidden=true;b.style.cssText='margin-left:6px;background:#294943;color:white;pointer-events:auto'}
+ proof.hidden=true;
+ const style=document.createElement('style');
+ style.textContent='#fieldProof{position:fixed;inset:0;z-index:94;background:#031318cc;pointer-events:none} #fieldProof canvas{position:absolute;top:34%;left:50%;transform:translate(-50%,-50%);width:min(90vw,101vh);height:auto;box-shadow:0 12px 56px #0008;border:1px solid #fff4}#assignment button[hidden]{display:none!important}@media(max-height:560px){#fieldProof canvas{width:min(84vw,79vh);top:25%}#assignment:has(#reshoot:not([hidden])){bottom:2vh;width:88vw}}';
+ document.head.append(style);document.body.append(proof);action.after(lensButton,retake);
+ function updateLens(){lensButton.textContent=optics[glass]+'×  ·  Z'}
+ function cycleLens(){
+   if(mode!=='frame')return;
+   glass=(glass+1)%optics.length;hold=0;ready=false;scan=0;updateLens();
+ }
+ function clearProof(){
+   proof.replaceChildren();proof.hidden=retake.hidden=lensButton.hidden=true;
+ }
+ function reshoot(){
+   if(mode!=='saved')return;
+   pics.pop();clearProof();resume();
+ }
+ lensButton.onclick=cycleLens;retake.onclick=reshoot;
  function chapter(i){
+  clearProof();glass=[1,2,2][i];
   wildlifeCinema.end();camera.fov=68;camera.updateProjectionMatrix();index=i;clock=hold=scan=0;ready=requested=false;mode='intro';
   if(i===2)locate(10);else if(i===0||Math.hypot(player.pos.x-172,player.pos.z+650)>82)locate(3);
   card.hidden=false;ring.hidden=true;
@@ -8809,11 +8833,11 @@ const crossing=(()=>{
   pics.length=0;spent=0;paused=false;last=0;$('folio').hidden=true;chapter(0);
  }
  function resume(){
-  wildlifeCinema.end();keys.clear();mode='frame';clock=0;scan=0;
+  wildlifeCinema.end();keys.clear();mode='frame';clock=hold=scan=0;requested=ready=false;lensButton.hidden=false;updateLens();
   ring.hidden=false;ring.classList.remove('locked');label(acts[index][2],'Find the animal in your view.','Photograph  ·  R');
  }
  function exit(){
-  sea.leave();wildlifeCinema.end();camera.fov=68;camera.updateProjectionMatrix();mode='off';keys.clear();paused=false;last=0;
+  clearProof();sea.leave();wildlifeCinema.end();camera.fov=68;camera.updateProjectionMatrix();mode='off';keys.clear();paused=false;last=0;
   options.dinosaurs=prev;nature.configure();document.body.classList.remove('survey');
   $('folio').hidden=card.hidden=ring.hidden=true;
   $('briefing').hidden=false;showGame()
@@ -8822,7 +8846,7 @@ const crossing=(()=>{
    if(settingsOpen||paused)return;
   if(mode==='pilot'){sea.pressHelm();return}
    if(mode==='intro'){resume();return}
-   if(mode==='saved'){if(index===2)finish();else chapter(index+1);return}
+   if(mode==='saved'){clearProof();if(index===2)finish();else chapter(index+1);return}
    if(mode==='frame')requested=true;
  }
  function frame(dt){
@@ -8830,15 +8854,14 @@ const crossing=(()=>{
   clock+=dt;spent+=dt;
   const [kind,place,name,story,after,maxD]=acts[index];
   if(!options.dinosaurs){options.dinosaurs=true;nature.configure()}
-  if(mode==='intro'||mode==='saved'){
+  if(mode==='saved')return;
+  if(mode==='intro'){
     if(clock<=dt+.00001&&mode==='intro'&&!wildlifeCinema.active)wildlifeCinema.start(kind);
-    if(clock>(mode==='intro'?5.6:2.7)){
-      if(mode==='intro')resume();else press()
-    }
+    if(clock>5.6)resume();
     return;
   }
   if(wildlifeCinema.active)wildlifeCinema.end();
-  const lens=[54,39,31][index];
+  const lens=2*Math.atan(Math.tan(34*Math.PI/180)/optics[glass])*180/Math.PI;
   if(Math.abs(camera.fov-lens)>.01){
     camera.fov+=(lens-camera.fov)*(1-Math.exp(-dt*5));camera.updateProjectionMatrix();
   }
@@ -8869,15 +8892,18 @@ const crossing=(()=>{
   ready=hold>(index===2?.048:.28);
   ring.classList.toggle('locked',ready);
   say(cue||(!ready?'Steady the frame…':'In focus · Take the photograph'));
-  if(requested){requested=false;if(ready)mode='expose'}
+  if(requested){requested=false;if(ready){range=Math.round(d);mode='expose'}}
  }
  function expose(){
   if(mode!=='expose')return;
   const photo=document.createElement('canvas');photo.width=1280;photo.height=720;
-  photo.getContext('2d').drawImage(canvas,0,0,1280,720);pics.push(photo);
+  const w=Math.min(canvas.width,canvas.height*16/9),h=w*9/16;
+  photo.getContext('2d').drawImage(canvas,(canvas.width-w)*.5,(canvas.height-h)*.5,w,h,0,0,1280,720);pics.push(photo);
+  proof.replaceChildren(photo);proof.hidden=retake.hidden=false;lensButton.hidden=true;
+  if(document.pointerLockElement)document.exitPointerLock();
   mode='saved';clock=0;keys.clear();ring.hidden=true;
   if(audio.on&&audio.ctx)audio.burst(2100,.055,.26,'highpass');
-  label('Plate 0'+(index+1)+' recorded',acts[index][4],index===2?'View report  ·  Enter':'Continue  ·  Enter');
+  label(acts[index][2]+'   ·   '+range+' m',acts[index][4],'Keep photo  ·  Enter');
  }
  function finish(){
   wildlifeCinema.end();mode='done';paused=true;keys.clear();if(document.pointerLockElement)document.exitPointerLock();
@@ -8907,6 +8933,11 @@ const crossing=(()=>{
  $('surveyAgain').onclick=()=>{options.dinosaurs=prev;begin()};
  addEventListener('keydown',e=>{
   if(mode==='off'||settingsOpen||paused)return;
+  if((e.code==='KeyZ'&&mode==='frame')||(e.code==='KeyT'&&mode==='saved')){
+    e.stopImmediatePropagation();e.preventDefault();
+    if(!e.repeat){if(e.code==='KeyZ')cycleLens();else reshoot()}
+    return;
+  }
   if(['KeyX','KeyF','KeyR','Enter','KeyB'].includes(e.code)){
     e.stopImmediatePropagation();e.preventDefault();
     if(!e.repeat){if(e.code==='KeyB')exit();else if(e.code==='KeyR'||e.code==='Enter')press()}
