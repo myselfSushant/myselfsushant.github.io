@@ -8625,14 +8625,40 @@ const crossing=(()=>{
     message('Crew recalled',reason+' Your photographs are safe.','Retry passage  ·  Enter');
     if(audio.ctx&&audio.on)audio.tone(260,95,.42,.09,0);
   }
+  // A wave cycle opens the transfer window. Misses never discard the survey.
+  let throws=0,hook=null;
+  const gauge=document.createElement('div'),cursor=document.createElement('div');
+  gauge.id='transferGauge';gauge.hidden=true;
+  gauge.style.cssText='height:12px;border-radius:9px;background:linear-gradient(90deg,#ffffff38 36%,#66dcc6 36% 64%,#ffffff38 64%);margin:12px 0;position:relative;pointer-events:none';
+  cursor.style.cssText='position:absolute;top:-4px;height:20px;width:5px;border-radius:4px;background:white;box-shadow:0 1px 4px #102522;transform:translateX(-50%)';
+  gauge.append(cursor);action.before(gauge);
+  function swing(){return .5-.48*Math.cos(elapsed*(risk?2.45:1.94))}
+  function transfer(){
+    if(elapsed<.28)return;
+    if(Math.abs(swing()-.5)>.14){
+      throws++;
+      say('The swell pulled the line away. Try again in the green band.');
+      if(audio.on&&audio.ctx)audio.tone(240,140,.22,.055,0);
+      return;
+    }
+    cue();
+    if(stage==='cast'){
+      stage='secure';elapsed=0;hook.visible=true;
+      message('Line caught','Pull when the marker returns to green.','Haul in  ·  Enter');
+    }else{
+      stage='arrive';elapsed=0;gauge.hidden=true;
+      message('Crew secured','The launch is bringing the field team aboard.','See report  ·  Enter');
+    }
+  }
   function pressHelm(){
     if(stage==='retry'){reset();helm()}
     else if(stage==='reveal')helm();
-    else if(stage==='arrive')complete();
+    else if(stage==='cast'||stage==='secure')transfer();
+    else if(stage==='arrive'&&elapsed>1)complete();
   }
   function leave(){
     if(!stage)return;
-    stage='';manual.gas=manual.turn=0;boat.visible=tender.visible=beacons.visible=false;waterUniforms.uSkiV.value=0;
+    gauge.hidden=true;if(hook)hook.visible=false;stage='';manual.gas=manual.turn=0;boat.visible=tender.visible=beacons.visible=false;waterUniforms.uSkiV.value=0;
     document.body.classList.remove('piloting');$('pilotControls').hidden=true;action.hidden=false;
     keys.clear();player.pos.copy(saved);locate(10);player.yaw=Math.PI;player.pitch=-.05;
     camera.rotation.set(player.pitch,player.yaw,0);camera.fov=68;camera.updateProjectionMatrix();
@@ -8641,7 +8667,7 @@ const crossing=(()=>{
     leave();card.hidden=true;mode='done';paused=true;keys.clear();
     if(document.pointerLockElement)document.exitPointerLock();
     $('folio').hidden=false;$('choices').hidden=true;$('saveSurvey').hidden=$('returnWild').hidden=false;
-    const text=(risk?'Inner reef':'Western channel')+'  /  Crew reached  ·  3 photographs  ·  '+Math.ceil(spent)+' s  ·  '+attempts+(attempts===1?' recall':' recalls');
+    const text=(risk?'Inner reef':'Western channel')+'  /  Crew recovered  ·  3 photographs  ·  '+Math.ceil(spent)+' s  ·  '+attempts+(attempts===1?' recall':' recalls')+'  ·  '+(throws?throws+(throws===1?' miss':' misses'):'Clean transfer');
     $('surveyRecap').textContent=text;
     $('folio').querySelector('small').textContent='Palm Cay   /   Expedition complete';
     if(sheet){
@@ -8673,8 +8699,14 @@ const crossing=(()=>{
         cue();beacons.children[gate*2].visible=beacons.children[gate*2+1].visible=false;
         gate++;signal=0;
         if(gate===3){
-          stage='arrive';elapsed=0;speed=Math.min(5,speed);keys.clear();action.hidden=false;$('pilotControls').hidden=true;resetHistory();
-          message('Rendezvous','We see your boat. Coming alongside with the samples.','See report  ·  Enter');
+          stage='cast';elapsed=0;speed=0;throws=0;keys.clear();manual.turn=manual.gas=0;
+          action.hidden=false;$('pilotControls').hidden=true;resetHistory();
+          if(!hook){
+            hook=new THREE.Mesh(new THREE.CylinderGeometry(.034,.034,1,6),new THREE.MeshBasicMaterial({color:0xe8bb6e}));
+            scene.add(hook);
+          }
+          hook.visible=false;gauge.hidden=false;
+          message('Crew in sight','Throw when the white marker enters the green band.','Throw line  ·  Enter');
         }
       }else if((signal-=dt)<=0){
         signal=.11;
@@ -8688,9 +8720,19 @@ const crossing=(()=>{
     const fx=-Math.sin(yaw),fz=-Math.cos(yaw);
     const bow=waterHeight(pos.x+fx*3.7,pos.z+fz*3.7),back=waterHeight(pos.x-fx*3.7,pos.z-fz*3.7);
     pos.y=(bow+back)*.5;
-    const final=route[2],u=stage==='arrive'?smooth(0,5.85,elapsed):0;
+    const docking=stage==='cast'||stage==='secure';
+    if(docking)cursor.style.left=(100*swing())+'%';
+    const final=route[2],u=stage==='arrive'?smooth(0,4.8,elapsed):0;
     const tx=lerp(final[0],pos.x-3.6*fz,u),tz=lerp(120,pos.z+3.6*fx,u);
     tender.position.set(tx,waterHeight(tx,tz),tz);tender.rotation.set(.041*Math.cos(t*1.06),lerp(.12,Math.PI/2+yaw,u),.036*Math.sin(1.3*t),'YXZ');
+    if(hook&&hook.visible){
+      const ax=pos.x-1.25*fz,az=pos.z+1.25*fx,ay=pos.y+.86;
+      const q=stage==='secure'?smooth(0,.42,elapsed):1;
+      const lx=(tx-ax)*q,ly=(tender.position.y+.49-ay)*q,lz=(tz-az)*q;
+      hook.position.set(ax+lx*.5,ay+ly*.5,az+lz*.5);
+      hook.scale.y=Math.max(.001,Math.hypot(lx,ly,lz));
+      hook.quaternion.setFromUnitVectors(target.set(0,1,0),eye.set(lx,ly,lz).normalize());
+    }
     waterUniforms.uSki.value.set(pos.x+fx*2,pos.z+fz*2,fx,fz);
     waterUniforms.uSkiV.value=smooth(1,8,speed);
     boat.position.copy(pos);boat.rotation.set(.029*Math.sin(t*1.4)-dir*speed*.009,Math.PI/2+yaw,Math.atan2(bow-back,7.4)+speed*.004,'YXZ');
@@ -8723,10 +8765,13 @@ const crossing=(()=>{
       const u=smooth(0,4.5,elapsed);
       eye.set(pos.x+13+4*u,4+5*u,pos.z-8+16*u);target.copy(pos);target.y+=1.3;
       if(elapsed>=4.5)helm();
+    }else if(docking){
+      eye.set(pos.x+16,7.3,pos.z+8);
+      target.set((pos.x+tx)*.5,.93,(pos.z+tz)*.5);
     }else if(stage==='arrive'){
       const u=smooth(0,6,elapsed);
-      eye.set(pos.x+15-3*u,5+2*u,pos.z+12-14*u);
-      target.set(pos.x+2*u,1.3,pos.z-2*u);
+      eye.set(pos.x+16-6*u,7.3-3*u,pos.z+8-11*u);
+      target.set((pos.x+tx)*.5,.93,(pos.z+tz)*.5);
       if(elapsed>6){complete();return}
     }else{
       eye.set(pos.x-fx*17,8.9+speed*.1,pos.z-fz*17);
