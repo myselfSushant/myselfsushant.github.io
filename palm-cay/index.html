@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><link rel="icon" type="image/jpeg" href="cover.jpg"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>body{margin:0;font-size:14px}[hidden]{display:none!important}</style><link rel="preload" as="fetch" href="wildlife-0.glb" crossorigin="anonymous" fetchpriority="low"><link rel="preload" as="fetch" href="wildlife-1.glb" crossorigin="anonymous" fetchpriority="low"><link rel="preload" as="fetch" href="wildlife-2.glb" crossorigin="anonymous" fetchpriority="low"><link rel="preload" as="fetch" href="wildlife-3.glb" crossorigin="anonymous" fetchpriority="low"></head><body>
-<title>Palm Cay · The Crossing</title>
+<title>Palm Cay · The Last Hunt</title>
 
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;900&family=Barlow:wght@400;500;600&display=swap">
@@ -133,7 +133,7 @@ body:has(#journal:not([hidden])) #toast{visibility:hidden}
     <h1>Palm <em>Cay</em></h1>
     <nav hidden id="modeBar" aria-label="Game mode"><button id="survive">Survival</button><button id="explore">Explore</button></nav>
     <p id="intro">Explore an island chain inhabited by prehistoric animals.</p>
-    <button type="button" id="briefing" disabled><span><small>Story · Wildlife survey &amp; boat rescue</small><strong>The Crossing</strong></span><span>Begin →</span></button><div id="depart"><label id="place" for="landings">Starting point</label>
+    <button type="button" id="briefing" disabled><span><small>Boss trials · Blade &amp; stamina</small><strong>The Last Hunt</strong></span><span>Begin →</span></button><div id="depart"><label id="place" for="landings">Starting point</label>
       <select id="landings" aria-label="Starting location"><option>Beach</option><option>Meadow</option><option>Forest</option><option>Herd plains</option><option>Fern spring</option><option>Marsh</option><option>Pine highlands</option><option>Sea cliffs</option><option>Pine ascent</option><option>Cliff trail</option><option>Leviathan watch</option><option>Rex encounter</option><option>Creek mouth</option><option>Stone run</option></select>
       <button id="openOptions" type="button">Settings</button>
       <div hidden>
@@ -328,41 +328,44 @@ body.filming:before{top:0}body.filming:after{bottom:0}
 <style>
 #briefing{width:min(400px,100%);background:#0a211edb;color:#fff6dd;text-align:left;display:flex;justify-content:space-between;align-items:center;padding:15px 20px;margin:0 0 14px;border:1px solid #ffe3a777;border-radius:12px;cursor:pointer}
 #briefing:disabled{opacity:.5} #briefing strong{font:600 21px var(--display);display:block}#briefing small,#folio small,#assignment small{font:600 10px var(--body);text-transform:uppercase;letter-spacing:.15em;color:#ffda91}
-#assignment,#folio{position:fixed;color:#fff9e9;font-family:var(--body);z-index:96}
-#assignment{left:50%;bottom:max(6vh,25px);transform:translateX(-50%);text-align:center;background:#071b19db;border-radius:15px;padding:13px 20px;width:min(420px,73vw);box-sizing:border-box;pointer-events:none}
-#assignment strong{display:block;margin:5px auto;font-size:18px}#assignment span{display:block;font-size:14px;line-height:1.35;color:#e4e7df}
-#assignment button,#folio button,#folio a{font:600 13px var(--body);background:#f9d693;color:#18281f;text-decoration:none;padding:9px 16px;display:inline-block;border:0;border-radius:99px;pointer-events:auto;cursor:pointer;margin:9px 3px 0}
-#assignment #leaveField,#folio #surveyAgain{color:#ece7d6;background:#38524b}
-#focusRing{position:fixed;z-index:88;left:50%;top:50%;transform:translate(-50%,-50%);width:clamp(48px,11vh,92px);aspect-ratio:1;border:1px solid #fff9;box-shadow:0 0 2px #0006;border-radius:50%;pointer-events:none}
-#focusRing:before{content:"";position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:min(100vw,177.77778vh);aspect-ratio:16/9;box-shadow:0 0 0 110vmax #02141272;outline:1px solid #ffffff35}#focusRing.locked{border:2px solid #ffd389;background:#e8b86112}
-#folio{inset:0;overflow:auto;background:#091813f7;padding:9vh 6vw;text-align:center}
-#folio h2{font:600 clamp(34px,5vw,76px) var(--display);margin:12px}
-#folio p{margin:10px auto 22px;max-width:540px;line-height:1.5}
-#prints{display:grid;gap:15px;grid-template-columns:repeat(3,1fr);margin:22px auto;max-width:1400px}
-#prints figure{margin:0;text-align:left}#prints img{width:100%;border-radius:5px;aspect-ratio:16/9;object-fit:cover}#prints figcaption{font-size:14px;margin-top:6px}
-body.survey #watch,body.survey #bFly,body.survey #filmExit,body.survey #prompt{display:none!important}
-@media(max-width:740px){#prints{grid-template-columns:1fr}#assignment{bottom:18vh;padding:9px 12px}#assignment strong{font-size:15px}#assignment span{font-size:12px}}
-@media(max-height:560px){#assignment{bottom:4vh;padding:7px;width:48vw}#assignment strong{font-size:14px}#assignment span{font-size:12px}#assignment button{font-size:11px;padding:5px 8px}#briefing{padding:8px}}
-</style>
-<div id="focusRing" hidden></div>
-<section hidden id="assignment"><small id="chapter"></small><strong id="shot"></strong><span id="bearing"></span><button id="shutter">Photograph</button><button id="leaveField">Free roam</button></section>
-<section hidden id="folio"><small>Palm Cay &nbsp; / &nbsp; Wildlife survey complete</small><h2>The Crossing</h2><p id="surveyRecap"></p><div id="choices"><button id="bySea">Take the shortcut</button><button id="byLand">Cross the pass</button><button id="byWait">Wait for the western channel</button></div><div id="prints"></div><a hidden id="saveSurvey" download="Palm-Cay-The-Crossing.jpg">Save field report</a><button hidden id="returnWild">Explore the coast</button><button id="surveyAgain">Play again</button></section>
-
-<style>#choices{margin:15px 0}#folio #choices button{margin:5px}#folio #prints{margin-top:28px}#folio [hidden],#briefing[hidden]{display:none!important}</style>
+#briefing[hidden]{display:none!important}</style>
 <style>
-#pilotControls{display:none}
-.piloting #touch,.piloting #tools,.piloting #hud #mapTools,.piloting #assignment #shutter[hidden]{display:none!important}
-.piloting #assignment{bottom:auto;top:max(3vh,12px);max-width:78vw}
-.piloting #assignment button{pointer-events:auto}
+body.bossfight :is(#hud,#touch,#toast,#watch,#filmExit,#prompt,#map,#tools,#tuning){display:none!important}
+#duel{position:fixed;inset:0;z-index:150;touch-action:none;color:#fff3dc;font:14px var(--body);user-select:none;text-shadow:0 2px 4px #000;cursor:crosshair;background:linear-gradient(#0607058c,transparent 22%,transparent 74%,#080807c2)}
+#duel button{font:600 13px var(--body);color:#fff2d3;padding:10px 15px;cursor:pointer;border:1px solid #cfbb8688;background:#151614ab;touch-action:none}
+#duel button:active,#duel button:hover{background:#734434}
+#duel nav{position:absolute;right:3%;top:4%}
+#huntvitals{position:absolute;top:5%;left:4%;width:min(31%,340px)}
+#duel .line{height:9px;border:1px solid #ac986b;background:#170e0bd9;box-shadow:0 2px 6px #0008;margin:5px 0;overflow:hidden}
+#duel i{display:block;transform-origin:left;width:100%;height:100%;background:linear-gradient(#c15e49,#842717);transition:transform .1s}
+#duel #endurance{background:linear-gradient(#adc87b,#42663e)}
+#duel #bossMeter{position:absolute;bottom:12%;width:min(72%,850px);left:50%;transform:translateX(-50%);text-align:center}
+#bossNo,#verdict small{letter-spacing:.27em;color:#f2d09b;font-size:10px}
+#foeName,#judgement{font:normal clamp(23px,3vw,42px) Georgia,serif;letter-spacing:.035em;margin:7px 0}
+#duel.intro #bossMeter{bottom:20%}
+#huntwarning{position:absolute;top:19%;left:0;right:0;text-align:center;font:18px Georgia;color:#fff5d8;text-shadow:0 1px 6px black,0 2px 5px black}
+#huntwarning.warn{color:#ffae78;font-size:22px}
+#damage{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse,transparent 30%,#9a1100)}
+#battleKeys{position:absolute;bottom:4%;width:100%;text-align:center;font-size:13px}
+#duel #verdict{position:absolute;inset:0;background:#0c0d0ce8;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:default;text-align:center;padding:24px}
+#duel #judgement{font-size:clamp(44px,7vw,88px);color:#f3d397}
+#reward{margin-bottom:28px}#mobileDuel{display:none}
 @media(pointer:coarse),(max-width:900px){
-.piloting #pilotControls:not([hidden]){display:flex;position:fixed;z-index:97;inset:auto 4vw max(6vh,16px);gap:9px;pointer-events:none}
-#pilotControls button{touch-action:none;pointer-events:auto;font:600 14px var(--body);border-radius:30px;background:#0d261eef;color:#fff2d3;padding:15px;border:1px solid #ffffff60}
-#pilotControls button:active{background:#cb9a49}
-#pilotControls #asternKey{margin-left:auto}
-.piloting #map{bottom:90px}
+#battleKeys{display:none}#duel #bossMeter{bottom:28%;width:75%}#duel #foeName{font-size:20px;margin:0}
+#mobileDuel{display:flex;position:absolute;bottom:3%;left:3%;right:3%;justify-content:space-between}
+#mobileDuel div{display:grid;grid-template-columns:repeat(3,1fr);max-width:49%}
+#duel button{padding:10px 7px;font-size:11px}
+#huntvitals{width:40%}#duel small{font-size:9px}
 }
 </style>
-<div id="pilotControls" hidden><button id="portKey">◀</button><button id="starboardKey">▶</button><button id="asternKey">Brake</button><button id="aheadKey">Power</button></div>
+<section id="duel" hidden><div id="damage"></div>
+<div id="huntvitals"><div class="line"><i id="vital"></i></div><div class="line" style="width:77%;height:5px"><i id="endurance"></i></div><small>✦ &nbsp; <b id="sips">3</b> &nbsp; Healing flasks</small></div>
+<nav><button id="duelPause">Pause</button><button id="leaveDuel">Free roam</button></nav>
+<div id="huntwarning"></div><div id="bossMeter"><small id="bossNo"></small><h2 id="foeName"></h2><div class="line" id="foeFill"><i id="foe"></i></div></div>
+<div id="battleKeys">WASD &nbsp; Move　 ·　 J / Click &nbsp; Slash　 ·　 K / Right click &nbsp; Heavy　 ·　 Space &nbsp; Dodge　 ·　 F &nbsp; Parry　 ·　 R &nbsp; Heal</div>
+<div id="mobileDuel"><div><span></span><button data-key="KeyW">▲</button><span></span><button data-key="KeyA">◀</button><button data-key="KeyS">▼</button><button data-key="KeyD">▶</button></div><div><button data-action="flask">Heal</button><button data-action="parry">Parry</button><button data-action="heavy">Heavy</button><button data-action="dodge">Dodge</button><button style="grid-column:span 2" data-action="cut">Slash</button></div></div>
+<div id="verdict" hidden><small>PALM CAY　 /　 THE LAST HUNT</small><h2 id="judgement"></h2><p id="reward"></p><div><button id="huntagain"></button><button id="wander">Explore island</button></div></div>
+</section>
 <script>/**
  * @license
  * Copyright 2010-2023 Three.js Authors
@@ -377,4 +380,4 @@ body.survey #watch,body.survey #bFly,body.survey #filmExit,body.survey #prompt{d
 <script defer src="c3_bark.js?v=ford39"></script>
 <script defer src="c4_loader.js?v=ford39"></script>
 <script defer src="c5_animals.js?v=ford39"></script>
-<script defer src="c6_lod.js?v=ford39"></script><script defer src="island.js?v=crew75"></script></body></html>
+<script defer src="c6_lod.js?v=ford39"></script><script defer src="island.js?v=hunt76"></script></body></html>
