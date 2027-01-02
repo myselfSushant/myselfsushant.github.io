@@ -8664,7 +8664,7 @@ const crossing=(()=>{
     camera.rotation.set(player.pitch,player.yaw,0);camera.fov=68;camera.updateProjectionMatrix();
   }
   function complete(){
-    leave();card.hidden=true;mode='done';paused=true;keys.clear();
+    leave();clearSlot();card.hidden=true;mode='done';paused=true;keys.clear();
     if(document.pointerLockElement)document.exitPointerLock();
     $('folio').hidden=false;$('choices').hidden=true;$('saveSurvey').hidden=$('returnWild').hidden=false;
     const text=(risk?'Inner reef':'Western channel')+'  /  Crew recovered  ·  3 photographs  ·  '+Math.ceil(spent)+' s  ·  '+attempts+(attempts===1?' recall':' recalls')+'  ·  '+(throws?throws+(throws===1?' miss':' misses'):'Clean transfer');
@@ -8825,12 +8825,13 @@ const crossing=(()=>{
   card.hidden=false;ring.hidden=true;
   label(acts[i][2],acts[i][3],'Skip film  ·  Enter');
  }
- function begin(){
-  if(!game.started){selectedLanding=3;start();toast('The crew is stranded. Scout a safe route to their boat.',3)}
+ function begin(shots=[],seconds=0){
+  if(!game.started){selectedLanding=3;start(false,shots.length===3);toast('The crew is stranded. Scout a safe route to their boat.',3)}
   if(drone.on)toggleDrone();
   prev=options.dinosaurs;options.dinosaurs=true;nature.configure();
   document.body.classList.add('survey');$('briefing').hidden=true;
-  pics.length=0;spent=0;paused=false;last=0;$('folio').hidden=true;chapter(0);
+  pics.length=0;pics.push(...shots);spent=seconds;paused=false;last=0;$('folio').hidden=true;
+  if(pics.length===3){index=2;finish()}else chapter(pics.length);
  }
  function resume(){
   wildlifeCinema.end();keys.clear();mode='frame';clock=hold=scan=0;requested=ready=false;lensButton.hidden=false;updateLens();
@@ -8846,7 +8847,7 @@ const crossing=(()=>{
    if(settingsOpen||paused)return;
   if(mode==='pilot'){sea.pressHelm();return}
    if(mode==='intro'){resume();return}
-   if(mode==='saved'){clearProof();if(index===2)finish();else chapter(index+1);return}
+   if(mode==='saved'){clearProof();checkpoint();if(index===2)finish();else chapter(index+1);return}
    if(mode==='frame')requested=true;
  }
  function frame(dt){
@@ -8929,7 +8930,52 @@ const crossing=(()=>{
   $('surveyRecap').textContent='The survey crew is stranded. Choose a route, then pilot the launch to their dinghy. Watch for the red mark on your chart.';
   $('folio').hidden=false;
  }
- $('briefing').onclick=begin;action.onclick=press;$('returnWild').onclick=$('leaveField').onclick=exit;
+ // One local checkpoint per browser. Rejected exposures never enter the save.
+ const slot='palm-cay.crossing.v1', continueBtn=document.createElement('button');
+ continueBtn.type='button';continueBtn.id='continueSurvey';continueBtn.hidden=true;
+ continueBtn.style.cssText='width:min(400px,100%);margin:0 0 8px;padding:12px 16px;border:0;border-radius:12px;background:#f7d495;color:#142d27;cursor:pointer;text-align:left;font-weight:600';
+ $('briefing').before(continueBtn);
+ function readSlot(){
+  try{
+   const v=JSON.parse(localStorage.getItem(slot));
+   if(v&&Number.isFinite(v.seconds)&&v.seconds>=0&&Array.isArray(v.photos)&&v.photos.length>0&&v.photos.length<=3&&
+      v.photos.every(src=>typeof src==='string'&&src.startsWith('data:image/jpeg;base64,')))return v;
+  }catch{}
+  return null;
+ }
+ function showSlot(){
+  const v=readSlot();
+  continueBtn.hidden=!v;
+  if(v)continueBtn.textContent=v.photos.length===3?'Resume boat rescue   →':'Continue survey   ·   '+v.photos.length+' of 3 photos kept   →';
+ }
+ function checkpoint(){
+  try{
+   const photos=pics.map(c=>c.toDataURL('image/jpeg',.94));
+   localStorage.setItem(slot,JSON.stringify({seconds:spent,photos}));
+  }catch{toast('Checkpoint unavailable. Keep this tab open to finish.',4)}
+ }
+ function clearSlot(){
+  try{localStorage.removeItem(slot)}catch{}
+  continueBtn.hidden=true;
+ }
+ continueBtn.onclick=async()=>{
+  const save=readSlot();
+  if(!save||$('briefing').disabled||game.started)return;
+  continueBtn.disabled=true;
+  let shots;
+  try{
+   shots=await Promise.all(save.photos.map(async src=>{
+    const image=new Image();image.src=src;await image.decode();
+    if(image.naturalWidth!==1280||image.naturalHeight!==720)throw Error();
+    const c=document.createElement('canvas');c.width=1280;c.height=720;
+    c.getContext('2d').drawImage(image,0,0);return c;
+   }));
+  }catch{clearSlot();toast('Could not read the saved survey. Start a new crossing.',4);return}
+  finally{continueBtn.disabled=false}
+  if(!game.started)begin(shots,save.seconds);
+ };
+ showSlot();
+ $('briefing').onclick=()=>begin();action.onclick=press;$('returnWild').onclick=$('leaveField').onclick=exit;
  $('surveyAgain').onclick=()=>{options.dinosaurs=prev;begin()};
  addEventListener('keydown',e=>{
   if(mode==='off'||settingsOpen||paused)return;
@@ -8947,7 +8993,7 @@ const crossing=(()=>{
  return {frame,expose,sea,get mode(){return mode},get index(){return index},get ready(){return ready},get aim(){return aim},get count(){return pics.length}};
 })();
 
-function showGame(automatic=false){
+function showGame(automatic=false,reading=false){
   $('start').hidden=true; $('hud').hidden=false;
   if(IS_TOUCH){ $('touch').hidden=false; document.body.classList.add('touch'); }
   if(automatic){
@@ -8956,9 +9002,9 @@ function showGame(automatic=false){
     return;
   }
   audio.init(); fieldVoice.init(); soundLabel();
-  canvas.focus(); if(!IS_TOUCH) lockMouse();
+  canvas.focus(); if(!IS_TOUCH&&!reading) lockMouse();
 }
-function start(automatic=false){
+function start(automatic=false,reading=false){
   if(begun){ paused=false;last=0;showGame();return; }
   begun=true; game.started=true;
   const [x,z,yaw,pitch]=landings[selectedLanding];
@@ -8966,7 +9012,7 @@ function start(automatic=false){
   player.yaw=yaw; player.pitch=pitch; hurry=3;
   $('briefing').hidden=true;$('landings').hidden=true; $('openOptions').hidden=true;$('modeBar').hidden=true;
   if(expedition){run.begin();$('bHelp').textContent='Pause';showGame();return}
-  showGame(automatic===true); toast(automatic===true?(IS_TOUCH?'Drag to look around':'Click to look around'):'X  ·  Wildlife camera',3.5);
+  showGame(automatic===true,reading); toast(automatic===true?(IS_TOUCH?'Drag to look around':'Click to look around'):'X  ·  Wildlife camera',3.5);
 }
 $('play').addEventListener('click',start);
 $('bTime').addEventListener('click',()=>{ cycleTime(); canvas.focus(); });

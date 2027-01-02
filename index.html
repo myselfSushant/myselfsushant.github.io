@@ -30,7 +30,7 @@ section:not(#top),footer{padding:95px 6%;max-width:1750px;margin:auto}.line,foot
 @media(max-width:620px){.cards{grid-template-columns:1fr}.rail{top:58%}.links{flex-direction:row}#hint{bottom:calc(4% + 90px);font-size:13px}.lower>a{display:flex;position:absolute;bottom:-20px;left:50%;transform:translateX(-50%);font-size:11px;white-space:nowrap}.lower{bottom:35px}.tool:after{display:none}.dock button{font-size:11px}.tool{width:36px;height:39px}.actions{gap:9px}.actions button{font-size:13px;padding:11px 13px}#grid em{font-size:16px}#grid span{font-size:11px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
 #palm-showcase{padding-top:0}
-.cay-preview{display:grid;position:relative;overflow:hidden;border-radius:24px;color:#fff;background:#11241c;isolation:isolate;min-height:390px;aspect-ratio:2.55}
+#skylight summary{padding:18px 4px;font-weight:600;cursor:pointer} .cay-preview{display:grid;position:relative;overflow:hidden;border-radius:24px;color:#fff;background:#11241c;isolation:isolate;min-height:390px;aspect-ratio:2.55}
 .cay-preview img,.cay-preview:before{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 46%;z-index:-2;transition:transform .65s}
 .cay-preview:before{content:"";background:linear-gradient(90deg,#061910ed,transparent 73%),linear-gradient(0deg,#081d125e,transparent);z-index:-1}
 .cay-preview:hover img{transform:scale(1.025)}
@@ -63,6 +63,13 @@ section:not(#top),footer{padding:95px 6%;max-width:1750px;margin:auto}.line,foot
 <a class="cay-preview" href="palm-cay/"><img loading="lazy" width="1056" height="594" src="palm-cay/cover.jpg" alt="Tyrannosaurus in a sunlit clearing">
 <div class="cay-info"><span class="label">Browser game &nbsp; / &nbsp; WebGL 2</span><h2>Palm Cay</h2>
 <p>Photograph dinosaurs and pilot a rescue boat through the reef in The Crossing, or explore the islands freely.</p>
-<strong>Play Palm Cay &nbsp; ↗</strong></div></a></section>
+<strong>Play Palm Cay &nbsp; ↗</strong></div></a>
+<details id="skylight"><summary>Watch the Godot build &nbsp; / &nbsp; 18 seconds</summary>
+<video aria-label="Palm Cay gameplay in Godot, silent" controls muted playsinline preload="none" width="1280" height="720" style="display:block;width:100%;height:auto;border-radius:18px;background:#10241c" src="skylight.mp4"></video>
+</details>
+<script>
+const skylightPanel=document.querySelector('#skylight'),clip=skylightPanel.querySelector('video');
+skylightPanel.ontoggle=()=>{if(!skylightPanel.open)clip.pause();else clip.play().catch(()=>{})};
+</script></section>
 <section id="contact"><div class="label">Work with Sushant</div><h2>Have a project in mind?</h2><p>I build responsive landing pages, 3D product visuals and interactive web experiences. Tell me what you’re making and when you need it.</p><a class="cta" href="https://www.fiverr.com/sushantk13">Message me on Fiverr ↗</a></section></main>
 <footer>© Sushant · India <a href="#top">Back to top ↑</a></footer><script src="art.js?v=glass2"></script></body></html>
