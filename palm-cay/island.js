@@ -6201,6 +6201,7 @@ function readKeys(){
   input.run=keys.has('ShiftLeft')||keys.has('ShiftRight');
 }
 function turn(dx,dy,k){if(settingsOpen)return;
+  if(crossing.mode==='frame')k*=Math.min(1,Math.tan(camera.fov*Math.PI/360)/Math.tan(34*Math.PI/180));
   if(player.mode==='ski'){ look.offYaw-=dx*k; look.offPitch=clamp(look.offPitch-dy*k,-.8,.6); look.idle=0; }
   else{ player.yaw-=dx*k; player.pitch=clamp(player.pitch-dy*k,-1.45,1.45); }
 }
@@ -7861,6 +7862,28 @@ const leviathan=(()=>{
  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(P,3));
  geo.setAttribute('color',new THREE.Float32BufferAttribute(C,3));geo.setIndex(I);geo.computeVertexNormals();
  const scales=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.58});
+ // Each ring shares a displacement. Transport its normals with the inverse
+ // transpose of the local shear instead of rebuilding faces every frame.
+ const restNormals=geo.attributes.normal.array.slice();
+ const rings=stations.map(([q])=>({q,w:smooth(0,10,-q),x:0,y:0}));
+ function swim(t){
+   const pos=geo.attributes.position,norm=geo.attributes.normal;
+   const p=pos.array,n=norm.array,r=restNormals;
+   for(const row of rings){
+     row.x=(1.57*row.w+.049)*Math.sin(t*2.57+row.q*.51);
+     row.y=row.w*.24*Math.sin(t*2.57+row.q*.4);
+   }
+   for(let j=0;j<rings.length;j++){
+     const row=rings[j],a=rings[j-1]||row,b=rings[j+1]||row;
+     const dx=(b.x-a.x)/(b.q-a.q),dy=(b.y-a.y)/(b.q-a.q);
+     for(let k=j*N*3,end=k+N*3;k<end;k+=3){
+       p[k]=P[k]+row.x;p[k+1]=P[k+1]+row.y;
+       const z=r[k+2]-dx*r[k]-dy*r[k+1],inv=1/Math.sqrt(r[k]*r[k]+r[k+1]*r[k+1]+z*z);
+       n[k]=r[k]*inv;n[k+1]=r[k+1]*inv;n[k+2]=z*inv;
+     }
+   }
+   pos.needsUpdate=norm.needsUpdate=true;
+ }
  const rest=new THREE.Float32BufferAttribute(P,3);
  geo.setAttribute('restSkin',rest);
  scales.onBeforeCompile=s=>{
@@ -7978,13 +8001,7 @@ const leviathan=(()=>{
    body.rotation.x=lerp(body.rotation.x,-pitch,1-Math.exp(-dt*5));body.rotation.y=yaw;body.rotation.z=.068*Math.sin(t*1.9);
    oldY=y;
    front.set(Math.sin(yaw),0,Math.cos(yaw));side.set(front.z,0,-front.x);
-   const p=geo.attributes.position;
-   for(let i=0;i<p.count;i++){
-     const q=P[3*i+2],weight=smooth(0,10,-q);
-     p.setX(i,P[3*i]+(1.57*weight+.049)*Math.sin(t*2.57+q*.51));
-     p.setY(i,P[3*i+1]+weight*.24*Math.sin(t*2.57+q*.4));
-   }
-   p.needsUpdate=true;geo.computeVertexNormals();
+   swim(t);
    for(const f of fins)f.rotation.z=Math.sign(f.position.x)*(.24*Math.sin(t*2.57+f.position.z)-.21);
    head.set(0,.28,5.28).applyQuaternion(body.quaternion).add(body.position);
    marine.yaw=yaw;marine.state=lift<.32?'cruise':pitch>0?'surface':'dive';
@@ -8671,7 +8688,7 @@ const crossing=(()=>{
     $('surveyRecap').textContent=text;
     $('folio').querySelector('small').textContent='Palm Cay   /   Expedition complete';
     if(sheet){
-      const g=sheet.getContext('2d');g.fillStyle='#101e1b';g.fillRect(0,610,2040,130);
+      const g=sheet.getContext('2d');g.fillStyle='#101e1b';g.fillRect(0,632,2040,108);
       g.fillStyle='#efc47c';g.font='28px sans-serif';g.fillText(text,40,673);
       $('saveSurvey').href=sheet.toDataURL('image/jpeg',.95);
     }
@@ -8795,8 +8812,12 @@ const crossing=(()=>{
   return {begin,tick,leave,pressHelm,marks,get gate(){return gate},get stage(){return stage},get position(){return pos},get yaw(){return yaw},get speed(){return speed},get route(){return route}};
  })();
 
- const optics=[1,1.6,2.5,4];
- let glass=1,range=0;
+ const optics=[1,1.6,2.5,4,6.5];
+ const finder=document.createElement('div');
+ finder.style.cssText='position:absolute;inset:-10px;filter:drop-shadow(0 1px 2px #000)';
+ finder.innerHTML='<div style="position:absolute;top:-4px;left:50%;margin-left:-5px;border-left:5px solid transparent;border-right:5px solid transparent;border-bottom:8px solid #ffda91"></div>';
+ ring.append(finder);
+ let glass=1,range=0,stars=1;
  const lensButton=document.createElement('button'),retake=document.createElement('button'),proof=document.createElement('div');
  lensButton.id='lensPower';retake.id='reshoot';proof.id='fieldProof';
  retake.textContent='Retake  ·  T';
@@ -8819,7 +8840,7 @@ const crossing=(()=>{
  }
  lensButton.onclick=cycleLens;retake.onclick=reshoot;
  function chapter(i){
-  clearProof();glass=[1,2,2][i];
+  clearProof();glass=(camera.aspect<1?[0,0,2]:[1,2,4])[i];
   wildlifeCinema.end();camera.fov=68;camera.updateProjectionMatrix();index=i;clock=hold=scan=0;ready=requested=false;mode='intro';
   if(i===2)locate(10);else if(i===0||Math.hypot(player.pos.x-172,player.pos.z+650)>82)locate(3);
   card.hidden=false;ring.hidden=true;
@@ -8872,39 +8893,54 @@ const crossing=(()=>{
   const a=kind===4?(leviathan.body.visible?leviathan.marine:null):nature.subjects().find(o=>o.type===kind);
   const eye=camera.position;
   const base=index===2?landings[10]:landings[3];
-  if(a)aim.copy(a.head).lerp(a.position,[.38,.11,.24][index]);
+  if(a)aim.copy(a.head).lerp(a.position,[.38,.11,.58][index]);
   else aim.set(base[0],groundH(base[0],base[1])+1.7,base[1]);
   const d=eye.distanceTo(aim),dx=aim.x-eye.x,dz=aim.z-eye.z;
+  // Score framing in the actual 16:9 print crop, including portrait screens.
+  const cropX=Math.max(1,camera.aspect*9/16),cropY=Math.max(1,16/9/camera.aspect);
   const turn=angDiff(Math.atan2(-dx,-dz),player.yaw);
   camera.updateMatrixWorld();marker.copy(aim).project(camera);
+  marker.x*=cropX;marker.y*=cropY;
   let cue='',clear=true;
   if(a&&d<maxD+1&&kind!==4)for(let j=1;j<14;j++){
     if(groundH(eye.x+dx*j/14,eye.z+dz*j/14)>eye.y+(aim.y-eye.y)*j/14){clear=false;break}
   }
-  const compass=Math.abs(turn)>.085?(Math.sin(turn)>0?'Turn left':'Turn right'):'Ahead';
+  const compass=Math.abs(turn)>.085||Math.abs(marker.x)>.23?(Math.sin(turn)>0?'Turn left':'Turn right'):'Ahead';
   if(!a)cue=compass+' · Return to '+place+' · '+Math.round(d)+' m';
   else if(player.under||!clear)cue='Move to higher ground for a clear view';
   else if(d>maxD)cue=compass+' · Move '+Math.ceil(d-maxD+1)+' m closer';
   else if(index===1&&d<7)cue='Back away · Leave the hunter room';
-  else if(index===2&&a.position.y<.02)cue=compass+' · Wait for the next surfacing';
+  else if(index===2&&(a.position.y<waterHeight(a.position.x,a.position.z)+.16||a.head.y<waterHeight(a.head.x,a.head.z)+.38))cue=compass+' · Wait for the next surfacing';
   else if(marker.z>1||marker.z< -1||Math.abs(marker.x)>.23)cue=compass+' · '+Math.round(d)+' m';
   else if(Math.abs(marker.y)>.31)cue=marker.y>0?'Look up':'Look down';
+  const behind=marker.z>1||marker.z< -1;
+  finder.hidden=!behind&&Math.abs(marker.x)<.14&&Math.abs(marker.y)<.18;
+  if(!finder.hidden){
+    const angle=behind?(Math.sin(turn)>0?-Math.PI/2:Math.PI/2):Math.atan2(marker.x*16/9,marker.y);
+    finder.style.transform='rotate('+angle+'rad)';
+  }
   hold=cue?0:hold+period;
   ready=hold>(index===2?.048:.28);
   ring.classList.toggle('locked',ready);
   say(cue||(!ready?'Steady the frame…':'In focus · Take the photograph'));
-  if(requested){requested=false;if(ready){range=Math.round(d);mode='expose'}}
+  if(requested){requested=false;if(ready){
+    range=Math.round(d);
+    const fill=[4.8,2.7,2.1][index]*cropY/(2*d*Math.tan(camera.fov*Math.PI/360));
+    stars=1+Number(fill>=.115&&fill<=.84)+Number(Math.hypot(marker.x,marker.y)<.155&&fill>.075);
+    mode='expose';
+  }}
  }
  function expose(){
   if(mode!=='expose')return;
   const photo=document.createElement('canvas');photo.width=1280;photo.height=720;
   const w=Math.min(canvas.width,canvas.height*16/9),h=w*9/16;
-  photo.getContext('2d').drawImage(canvas,(canvas.width-w)*.5,(canvas.height-h)*.5,w,h,0,0,1280,720);pics.push(photo);
+  photo.getContext('2d').drawImage(canvas,(canvas.width-w)*.5,(canvas.height-h)*.5,w,h,0,0,1280,720);photo.field={range,stars,zoom:optics[glass]};
+  pics.push(photo);
   proof.replaceChildren(photo);proof.hidden=retake.hidden=false;lensButton.hidden=true;
   if(document.pointerLockElement)document.exitPointerLock();
   mode='saved';clock=0;keys.clear();ring.hidden=true;
   if(audio.on&&audio.ctx)audio.burst(2100,.055,.26,'highpass');
-  label(acts[index][2]+'   ·   '+range+' m',acts[index][4],'Keep photo  ·  Enter');
+  label(acts[index][2]+'   ·   '+range+' m   '+ '★'.repeat(stars)+'☆'.repeat(3-stars),stars===3?acts[index][4]:'Try another angle or change the zoom for a tighter frame.','Keep photo  ·  Enter');
  }
  function finish(){
   wildlifeCinema.end();mode='done';paused=true;keys.clear();if(document.pointerLockElement)document.exitPointerLock();
@@ -8916,8 +8952,14 @@ const crossing=(()=>{
   pics.forEach((photo,i)=>{
     const fig=document.createElement('figure'),img=new Image(),cap=document.createElement('figcaption');
     img.src=photo.toDataURL('image/jpeg',.94);img.alt=acts[i][2];cap.textContent='0'+(i+1)+'   /   '+acts[i][2];
+    const field=photo.field;
+    if(field){
+      const detail='★'.repeat(field.stars)+'☆'.repeat(3-field.stars)+'    '+field.range+' m    '+field.zoom+'×';
+      g.fillStyle='#efc47c';g.font='22px sans-serif';g.fillText(detail,40+i*660,618);
+      g.fillStyle='#fff7dc';cap.textContent+='   ·   '+detail;
+    }
     fig.append(img,cap);$('prints').append(fig);
-    g.drawImage(photo,40+i*660,178,640,360);g.font='27px Georgia';g.fillText(cap.textContent,40+i*660,583);
+    g.drawImage(photo,40+i*660,178,640,360);g.font='27px Georgia';g.fillText('0'+(i+1)+'   /   '+acts[i][2],40+i*660,577);
   });
   const reportText='Both routes are active. The crew will wait offshore until the herd clears the pass.';
   g.font='25px sans-serif';g.fillText(reportText,40,672);
@@ -8951,7 +8993,7 @@ const crossing=(()=>{
  function checkpoint(){
   try{
    const photos=pics.map(c=>c.toDataURL('image/jpeg',.94));
-   localStorage.setItem(slot,JSON.stringify({seconds:spent,photos}));
+   localStorage.setItem(slot,JSON.stringify({seconds:spent,photos,fields:pics.map(c=>c.field)}));
   }catch{toast('Checkpoint unavailable. Keep this tab open to finish.',4)}
  }
  function clearSlot(){
@@ -8964,11 +9006,14 @@ const crossing=(()=>{
   continueBtn.disabled=true;
   let shots;
   try{
-   shots=await Promise.all(save.photos.map(async src=>{
+   shots=await Promise.all(save.photos.map(async (src,i)=>{
     const image=new Image();image.src=src;await image.decode();
     if(image.naturalWidth!==1280||image.naturalHeight!==720)throw Error();
     const c=document.createElement('canvas');c.width=1280;c.height=720;
-    c.getContext('2d').drawImage(image,0,0);return c;
+    c.getContext('2d').drawImage(image,0,0);
+    const f=save.fields?.[i];
+    if(f&&[1,2,3].includes(f.stars)&&optics.includes(f.zoom)&&Number.isInteger(f.range)&&f.range>=0&&f.range<=96)c.field=f;
+    return c;
    }));
   }catch{clearSlot();toast('Could not read the saved survey. Start a new crossing.',4);return}
   finally{continueBtn.disabled=false}
