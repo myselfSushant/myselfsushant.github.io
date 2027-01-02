@@ -5727,11 +5727,13 @@ const villages = (()=>{
         for(let i=0;i<18;i++){
           const a=rows[i],b=rows[i+1],z=sign*a.half,Z=sign*b.half;
           tube(a.x,a.sheer,z,b.x,b.sheer,Z,.065,rubber);
+          // Port and starboard boarding gates are clear of the cabin and aft lockers.
+          if(i>=2&&i<=4)continue;
           tube(a.x,a.sheer+.61,z,b.x,b.sheer+.61,Z,.022,alloy);
           tube(a.x,a.sheer+.32,z,b.x,b.sheer+.32,Z,.014,alloy);
           if(!(i%2))tube(a.x,a.sheer,z,a.x,a.sheer+.61,z,.024,alloy);
         }
-        for(const x of [-3.3,-1.8,.82,2.52]){
+        for(const x of [-4.22,-1.8,.82,2.52]){
           const y=x>2?1.08:.91;
           cyl(G,I,.116,.1,.66,10,x,y-.29,sign*1.69,rubber,.11*sign);
           cyl(G,I,.119,.117,.045,10,x,y-.17,sign*1.69,white,.11*sign);
@@ -5776,15 +5778,7 @@ const villages = (()=>{
     },
     tender(){
       const g=boatGeo('row'),m=new THREE.Mesh(g,boatMat);
-      const crew=new Geo();
-      for(const shift of [-.86,.15]){
-        for(const child of rider.children){
-          child.updateMatrix();
-          const a=T(shift+.31,-.38,0,0,-Math.PI/2,0);
-          crew.add(child.geometry,a.multiply(child.matrix),child.material.color,0);
-        }
-      }
-      m.add(new THREE.Mesh(crew.build(),boatMat));
+      m.castShadow=m.receiveShadow=true;
       return m;
     },
 
@@ -8592,10 +8586,94 @@ const crossing=(()=>{
  const sea=(()=>{
   let boat,tender,beacons,route,gate=0,speed=0,yaw=0,elapsed=0,stage='',risk=false,attempts=0,closest=999,signal=0;
   const pos=V3(),target=V3(),eye=V3(),saved=V3(),stern=V3();
+  let team,berth=1;
+  // Both figures share a single dynamic instance buffer. Coordinates are
+  // local to the tender while seated and to the aft deck after transfer.
+  function makeTeam(){
+    const mesh=new THREE.InstancedMesh(new THREE.SphereGeometry(1,10,7),new THREE.MeshStandardMaterial({roughness:.91,envMapIntensity:.31}),80);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.frustumCulled=false;mesh.castShadow=mesh.receiveShadow=true;
+    scene.add(mesh);
+    const v=V3(),a=V3(),b=V3(),size=V3(),dir=V3(),center=V3(),axis=V3(0,1,0);
+    const rot=new THREE.Quaternion(),mat=new THREE.Matrix4(),color=new THREE.Color();
+    const from=new THREE.Matrix4(),to=new THREE.Matrix4(),origin=V3(),dest=V3(),one=V3(1,1,1);
+    let count=0,blend=0,paint=true;
+    function joint(out,x,y,z){
+      out.set(x,y,z).applyMatrix4(from);
+      v.set(x,y,z).applyMatrix4(to);
+      out.lerp(v,blend);
+    }
+    function part(c,r,x,y,z,X,Y,Z,w=1){
+      joint(a,x,y,z);joint(b,X,Y,Z);
+      dir.subVectors(b,a);
+      size.set(r*w,dir.length()*.5+r*.71,r);
+      rot.setFromUnitVectors(axis,dir.normalize());
+      mat.compose(center.addVectors(a,b).multiplyScalar(.5),rot,size);
+      mesh.setMatrixAt(count,mat);
+      if(paint)mesh.setColorAt(count,color.setHex(c));
+      count++;
+    }
+    function update(t,age){
+      mesh.visible=true;count=0;
+      tender.updateMatrixWorld();boat.updateMatrixWorld();
+      for(let i=0;i<2;i++){
+        const sec=age-3.15-i*1.22;
+        const stand=smooth(0,.57,sec),step=smooth(.51,1.58,sec),land=smooth(1.45,1.86,sec);
+        const seat=i?.15:-.9,spot=i?-2.79:-3.39;
+        // Turn toward the inboard side before stepping across the gunwale.
+        const face=berth*Math.PI/2;
+        const turn=smooth(1.83,2.76,sec);
+        from.makeRotationY(face).setPosition(origin.set(seat,.33,0)).premultiply(tender.matrixWorld);
+        to.makeRotationY(face-berth*(.28*land+3.04*turn)).setPosition(dest.set(spot,.86,berth*(i?1.06:.59))).premultiply(boat.matrixWorld);
+        blend=step;
+        const skin=i?0x743a21:0xa06143,vest=i?0xf04009:0xf39504,navy=0x0c1826;
+        const hip=.146+.72*stand+.10*Math.sin(Math.PI*step);
+        const lean=.05+.18*Math.sin(stand*Math.PI)+.10*Math.sin(step*Math.PI);
+        const h=hip+.48+.012*Math.sin(t*2.5+i);
+        part(navy,.15,0,hip,0,.01,hip+.08,0,1.15);
+        part(vest,.17,.02,hip+.16,0,lean,h,0,1.15);
+        part(navy,.176,.04,hip+.22,0,.04,hip+.238,0,1.14);
+        part(navy,.025,lean+.147,h+.03,0,.20,hip+.22,0);
+        for(const sign of [-1,1]){
+          part(0x172237,.029,lean-.114,h+.088,sign*.103,-.115,hip+.238,sign*.078);
+          part(0xdedcc5,.033,lean-.137,h+.018,sign*.091,lean-.136,h-.063,sign*.091);
+          part(navy,.029,lean+.113,h+.07,sign*.097,.158,hip+.25,sign*.073);
+          part(0xf1ead5,.033,lean+.134,h+.035,sign*.09,lean+.134,h-.035,sign*.09);
+        }
+        part(skin,.074,lean,h+.06,0,lean,h+.22,0);
+        part(skin,.117,lean+.015,h+.224,0,lean+.021,h+.303,0);
+        part(0x281c16,.128,lean-.022,h+.31,0,lean-.028,h+.367,0);
+        part(navy,.047,lean+.107,h+.282,-.087,lean+.107,h+.282,.087);
+        part(i?0x334f62:0xb9ab86,.137,lean,h+.36,0,lean,h+.406,0);
+        part(i?0x334f62:0xb9ab86,.033,lean+.14,h+.343,-.112,lean+.14,h+.343,.112);
+        for(const side of [-1,1]){
+          const z=side*.12;
+          const stride=Math.PI*smooth(.37+(side>0?.45:0),1.32+(side>0?.45:0),sec);
+          const rise=Math.sin(stride),strideX=side*.21*Math.sin(Math.PI*step);
+          const foot=.068-.27*(1-stand)+rise*.29,knee=.46*stand+.07*(1-stand)+.23*rise;
+          const kx=.42*(1-stand)+.045+.24*rise+strideX*.5,px=.27*(1-stand)+strideX;
+          part(navy,.101,0,hip,z,kx,knee,z);
+          part(0x374857,.078,kx,knee,z,px,foot,z);
+          part(0x13191e,.078,px-.034,foot,z,px+.133,foot,z);
+          part(0x252829,.083,px,foot,z,px,foot+.12,z);
+          const wave=side===1&&!i?1-smooth(-.4,.12,sec)+smooth(2.75,3.24,sec):0;
+          const brace=Math.sin(step*Math.PI),reach=.16+.28*brace;
+          const ey=h-.27+.44*wave,ez=side*(.24+.14*brace+.15*wave);
+          part(skin,.066,lean,h,side*.20,reach,ey,ez);
+          const handZ=ez+.15*wave*Math.sin(t*6),handX=reach+.22-.17*wave,handY=ey-.14+.44*wave;
+          part(skin,.057,reach,ey,ez,handX,handY,handZ);
+          part(skin,.051,handX,handY,handZ,handX+.049,handY-.044+.127*wave,handZ);
+          part(0x26313a,.072,lean,h,side*.2,lerp(lean,reach,.42),lerp(h,ey,.42),lerp(side*.2,ez,.42));
+        }
+      }
+      mesh.count=count;mesh.instanceMatrix.needsUpdate=true;paint=false;
+    }
+    return {mesh,update};
+  }
   const outer=[[128,196],[108,160],[128,130]],inner=[[149,193],[151,165],[132,133]];
   function prepare(){
     if(boat)return;
-    tender=villages.tender();tender.visible=false;scene.add(tender);boat=villages.launch();boat.visible=false;scene.add(boat);
+    team=makeTeam();tender=villages.tender();tender.visible=false;scene.add(tender);boat=villages.launch();boat.visible=false;scene.add(boat);
     beacons=new THREE.Group();scene.add(beacons);
     const shape=new THREE.CylinderGeometry(.24,.46,1.3,12);
     const cap=new THREE.SphereGeometry(.21,10,6);
@@ -8664,7 +8742,7 @@ const crossing=(()=>{
       message('Line caught','Pull when the marker returns to green.','Haul in  ·  Enter');
     }else{
       stage='arrive';elapsed=0;gauge.hidden=true;
-      message('Crew secured','The launch is bringing the field team aboard.','See report  ·  Enter');
+      message('Line secured','Bringing the dinghy alongside.','Skip film  ·  Enter');
     }
   }
   function pressHelm(){
@@ -8675,7 +8753,7 @@ const crossing=(()=>{
   }
   function leave(){
     if(!stage)return;
-    gauge.hidden=true;if(hook)hook.visible=false;stage='';manual.gas=manual.turn=0;boat.visible=tender.visible=beacons.visible=false;waterUniforms.uSkiV.value=0;
+    team.mesh.visible=false;gauge.hidden=true;if(hook)hook.visible=false;stage='';manual.gas=manual.turn=0;boat.visible=tender.visible=beacons.visible=false;waterUniforms.uSkiV.value=0;
     document.body.classList.remove('piloting');$('pilotControls').hidden=true;action.hidden=false;
     keys.clear();player.pos.copy(saved);locate(10);player.yaw=Math.PI;player.pitch=-.05;
     camera.rotation.set(player.pitch,player.yaw,0);camera.fov=68;camera.updateProjectionMatrix();
@@ -8739,13 +8817,21 @@ const crossing=(()=>{
     pos.y=(bow+back)*.5;
     const docking=stage==='cast'||stage==='secure';
     if(docking)cursor.style.left=(100*swing())+'%';
-    const final=route[2],u=stage==='arrive'?smooth(0,4.8,elapsed):0;
-    const tx=lerp(final[0],pos.x-3.6*fz,u),tz=lerp(120,pos.z+3.6*fx,u);
-    tender.position.set(tx,waterHeight(tx,tz),tz);tender.rotation.set(.041*Math.cos(t*1.06),lerp(.12,Math.PI/2+yaw,u),.036*Math.sin(1.3*t),'YXZ');
+    const final=route[2],age=stage==='arrive'?elapsed:-1;
+    const u=smooth(0,3.2,age);
+    const lateral=(final[0]-pos.x)*(-fz)+(120-pos.z)*fx;
+    if(stage!=='arrive')berth=lateral<0?-1:1;
+    const along=lerp((final[0]-pos.x)*fx+(120-pos.z)*fz,-2.74,u);
+    const side=lerp(lateral,2.45*berth,u)+berth*Math.sin(Math.PI*u)*Math.max(1,4.65-Math.abs(lateral)*.44);
+    const tx=pos.x+fx*along-fz*side,tz=pos.z+fz*along+fx*side;
+    tender.position.set(tx,waterHeight(tx,tz),tz);
+    tender.rotation.set(.041*Math.cos(t*1.06),.12+angDiff(Math.PI/2+yaw,.12)*smooth(0,.87,u),.036*Math.sin(1.3*t),'YXZ');
+    if(age>0&&age<3.2)ripples.stamp(tx,tz,.94,.042*Math.sin(Math.PI*u));
     if(hook&&hook.visible){
-      const ax=pos.x-1.25*fz,az=pos.z+1.25*fx,ay=pos.y+.86;
+      const ax=pos.x-1.62*fx-1.65*fz*berth,az=pos.z-1.62*fz+1.65*fx*berth,ay=pos.y+.91;
       const q=stage==='secure'?smooth(0,.42,elapsed):1;
-      const lx=(tx-ax)*q,ly=(tender.position.y+.49-ay)*q,lz=(tz-az)*q;
+      const cleat=tender.rotation.y;
+      const lx=(tx+1.27*Math.cos(cleat)-ax)*q,ly=(tender.position.y+.51-ay)*q,lz=(tz-1.27*Math.sin(cleat)-az)*q;
       hook.position.set(ax+lx*.5,ay+ly*.5,az+lz*.5);
       hook.scale.y=Math.max(.001,Math.hypot(lx,ly,lz));
       hook.quaternion.setFromUnitVectors(target.set(0,1,0),eye.set(lx,ly,lz).normalize());
@@ -8753,6 +8839,8 @@ const crossing=(()=>{
     waterUniforms.uSki.value.set(pos.x+fx*2,pos.z+fz*2,fx,fz);
     waterUniforms.uSkiV.value=smooth(1,8,speed);
     boat.position.copy(pos);boat.rotation.set(.029*Math.sin(t*1.4)-dir*speed*.009,Math.PI/2+yaw,Math.atan2(bow-back,7.4)+speed*.004,'YXZ');
+    // In the wide chase shot update the distant crew at 24 Hz.
+    if(stage!=='drive'||elapsed<dt*2||Math.floor(elapsed*24)!==Math.floor((elapsed-dt)*24))team.update(t,age);
     for(let i=0;i<6;i++){
       const m=beacons.children[i],p=m.position;
       if(!m.visible)continue;
@@ -8783,19 +8871,28 @@ const crossing=(()=>{
       eye.set(pos.x+13+4*u,4+5*u,pos.z-8+16*u);target.copy(pos);target.y+=1.3;
       if(elapsed>=4.5)helm();
     }else if(docking){
-      eye.set(pos.x+16,7.3,pos.z+8);
+      eye.set(pos.x-5*fx-17*fz*berth,7.3,pos.z-5*fz+17*fx*berth);
       target.set((pos.x+tx)*.5,.93,(pos.z+tz)*.5);
     }else if(stage==='arrive'){
-      const u=smooth(0,6,elapsed);
-      eye.set(pos.x+16-6*u,7.3-3*u,pos.z+8-11*u);
-      target.set((pos.x+tx)*.5,.93,(pos.z+tz)*.5);
-      if(elapsed>6){complete();return}
+      if(age<2.35){
+        eye.set(pos.x-5*fx-(17-3*u)*fz*berth,7.3-2*u,pos.z-5*fz+(17-3*u)*fx*berth);
+        target.set((pos.x+tx)*.5,.93,(pos.z+tz)*.5);
+      }else{
+        const dolly=smooth(2.35,7.45,age);
+        eye.set(pos.x-(6.3-2.8*dolly)*fx-8*fz*berth,3.72-.94*dolly,pos.z-(6.3-2.8*dolly)*fz+8*fx*berth);
+        target.set(pos.x-2.98*fx-1.39*fz*berth,1.63,pos.z-2.98*fz+1.39*fx*berth);
+        if(age>6.25){
+          if(note!=='Both researchers are safe.')message('Crew aboard','Both researchers are safe.','See report  ·  Enter');
+        }else if(note!=='The crew is crossing to the launch.')message('Alongside','The crew is crossing to the launch.','Skip film  ·  Enter');
+      }
+      if(age>7.65){complete();return}
     }else{
       eye.set(pos.x-fx*17,8.9+speed*.1,pos.z-fz*17);
       target.set(pos.x+fx*7,.45,pos.z+fz*7);
     }
     camera.position.copy(eye);camera.lookAt(target);
-    if(camera.fov!==53){camera.fov=53;camera.updateProjectionMatrix()}
+    const fov=age>=2.35?(camera.aspect<1?60:42):53;
+    if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix()}
   }
   function marks(dot){
     if(!stage)return;
